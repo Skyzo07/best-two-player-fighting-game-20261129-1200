@@ -1,0 +1,521 @@
+// Ember Clash — everything drawn.
+// The stage (a neon rooftop at dusk), the two fighters (drawn from code, no
+// image files), the HUD (health, meter, timer, round pips) and the screens
+// (title, banners, pause, match end). Every fighter is drawn in local space
+// facing right, from its feet; the caller mirrors it with scale() when the
+// fighter faces left.
+
+// A fixed skyline so the stage looks the same on every machine.
+function skylineBuildings(seed, count, minW, maxW, minH, maxH) {
+  const out = [];
+  let s = seed;
+  const next = () => {
+    s = (s * 1664525 + 1013904223) % 4294967296;
+    return s / 4294967296;
+  };
+  let x = -20;
+  for (let i = 0; i < count; i++) {
+    const w = minW + next() * (maxW - minW);
+    const h = minH + next() * (maxH - minH);
+    out.push({ x, w, h, lit: next() });
+    x += w + 6 + next() * 14;
+  }
+  return out;
+}
+
+const FAR_BUILDINGS = skylineBuildings(1234, 14, 50, 110, 90, 210);
+const NEAR_BUILDINGS = skylineBuildings(987, 10, 70, 130, 50, 140);
+
+function limb(ctx, x1, y1, x2, y2, width, color) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+}
+
+function roundedRect(ctx, x, y, w, h, r, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+  ctx.fill();
+}
+
+export function drawStage(ctx, timeMs) {
+  const t = timeMs / 1000;
+  // Dusk sky.
+  const sky = ctx.createLinearGradient(0, 0, 0, 452);
+  sky.addColorStop(0, '#160b33');
+  sky.addColorStop(0.55, '#3d1a4d');
+  sky.addColorStop(1, '#7a2d4d');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 960, 452);
+  // Low moon with a soft glow.
+  const glow = ctx.createRadialGradient(760, 110, 10, 760, 110, 90);
+  glow.addColorStop(0, 'rgba(255, 217, 160, 0.85)');
+  glow.addColorStop(1, 'rgba(255, 217, 160, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(660, 10, 200, 200);
+  ctx.fillStyle = '#ffd9a0';
+  ctx.beginPath();
+  ctx.arc(760, 110, 34, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#e8b878';
+  ctx.beginPath();
+  ctx.arc(748, 100, 7, 0, Math.PI * 2);
+  ctx.arc(770, 122, 5, 0, Math.PI * 2);
+  ctx.fill();
+  // Drifting clouds.
+  ctx.fillStyle = 'rgba(40, 22, 66, 0.8)';
+  for (let i = 0; i < 3; i++) {
+    const cx = ((i * 340 + t * 6) % 1100) - 70;
+    const cy = 60 + i * 46;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 70, 16, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 40, cy + 6, 50, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Far skyline, then near skyline, each with a few lit windows.
+  for (const layer of [
+    { list: FAR_BUILDINGS, color: '#241640' },
+    { list: NEAR_BUILDINGS, color: '#1a0f30' },
+  ]) {
+    ctx.fillStyle = layer.color;
+    for (const b of layer.list) {
+      ctx.fillRect(b.x, 452 - b.h, b.w, b.h);
+      ctx.fillStyle = 'rgba(255, 214, 130, 0.5)';
+      const cols = Math.floor(b.w / 18);
+      const rows = Math.floor(b.h / 24);
+      for (let c = 0; c < cols; c++) {
+        for (let r = 0; r < rows; r++) {
+          if (((c * 7 + r * 13 + Math.floor(b.lit * 100)) % 11) < 2) {
+            ctx.fillRect(b.x + 6 + c * 18, 452 - b.h + 8 + r * 24, 7, 10);
+          }
+        }
+      }
+      ctx.fillStyle = layer.color;
+    }
+  }
+  // Neon sign on the tallest near building.
+  const blink = Math.sin(t * 2.2) > -0.6;
+  ctx.save();
+  ctx.translate(120, 300);
+  ctx.fillStyle = '#120a24';
+  roundedRect(ctx, -70, -26, 140, 52, 6, '#120a24');
+  ctx.font = 'bold 26px "Trebuchet MS", Verdana, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = blink ? '#ff5a8a' : '#552244';
+  ctx.shadowBlur = blink ? 18 : 4;
+  ctx.fillStyle = blink ? '#ff7aa8' : '#8a4a66';
+  ctx.fillText('EMBER', 0, 0);
+  ctx.restore();
+  // String lights across the top of the stage.
+  ctx.strokeStyle = 'rgba(20, 12, 36, 0.9)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, 40);
+  ctx.quadraticCurveTo(480, 110, 960, 40);
+  ctx.stroke();
+  const bulbColors = ['#ffb347', '#4dd8ff', '#ff5a8a', '#7ef0d4'];
+  for (let i = 0; i < 15; i++) {
+    const u = i / 14;
+    const x = u * 960;
+    const y = 40 + Math.sin(u * Math.PI) * 62;
+    const twinkle = 0.6 + 0.4 * Math.sin(t * 3 + i * 1.7);
+    ctx.globalAlpha = twinkle;
+    ctx.fillStyle = bulbColors[i % bulbColors.length];
+    ctx.beginPath();
+    ctx.arc(x, y + 8, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // Rooftop floor.
+  const floor = ctx.createLinearGradient(0, 452, 0, 540);
+  floor.addColorStop(0, '#33244d');
+  floor.addColorStop(1, '#1c1230');
+  ctx.fillStyle = floor;
+  ctx.fillRect(0, 452, 960, 88);
+  ctx.strokeStyle = 'rgba(255, 90, 138, 0.9)';
+  ctx.lineWidth = 3;
+  ctx.shadowColor = '#ff5a8a';
+  ctx.shadowBlur = 12;
+  ctx.beginPath();
+  ctx.moveTo(0, 452);
+  ctx.lineTo(960, 452);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 8; i++) {
+    ctx.beginPath();
+    ctx.moveTo(120 * i, 452);
+    ctx.lineTo(120 * i - 40, 540);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(0, 496);
+  ctx.lineTo(960, 496);
+  ctx.stroke();
+}
+
+// How far a limb is extended, 0 to 1, from the attack's phase.
+function attackExtension(fighter) {
+  if (fighter.state !== 'attack' || fighter.currentAttack === null) return 0;
+  const atk = fighter.currentAttack;
+  const s = fighter.stateTime;
+  if (s <= atk.startup) return (s / Math.max(1, atk.startup)) * 0.35;
+  if (s <= atk.startup + atk.active) return 1;
+  const back = s - atk.startup - atk.active;
+  return Math.max(0.15, 1 - (back / Math.max(1, atk.recovery)) * 0.85);
+}
+
+export function drawFighter(ctx, fighter) {
+  const c = fighter.def.colors;
+  const ext = attackExtension(fighter);
+  const crouch = fighter.state === 'block' && fighter.blockCrouch;
+  const hipY = crouch ? -40 : -54;
+  const chestY = crouch ? -66 : -82;
+  const headY = crouch ? -80 : -102;
+  const swing = fighter.state === 'walk' ? Math.sin(fighter.animTime * 0.28) * 9 : 0;
+  const bob = fighter.state === 'idle' ? Math.sin(fighter.animTime * 0.09) * 1.5 : 0;
+
+  ctx.save();
+  ctx.translate(fighter.x, fighter.y);
+  ctx.scale(fighter.facing, 1);
+  // Shadow.
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 34, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (fighter.state === 'ko') {
+    // Lying flat, head to the right, limbs sprawled.
+    limb(ctx, -34, -8, -52, -22, 9, c.pants);
+    limb(ctx, -30, -8, -46, 6, 9, c.pants);
+    roundedRect(ctx, -34, -22, 62, 20, 8, c.gi);
+    ctx.fillStyle = c.skin;
+    ctx.beginPath();
+    ctx.arc(36, -12, 11, 0, Math.PI * 2);
+    ctx.fill();
+    limb(ctx, 20, -16, 44, -30, 7, c.skin);
+    limb(ctx, 22, -8, 46, 2, 7, c.skin);
+    ctx.restore();
+    return;
+  }
+
+  const lean = fighter.state === 'hit' ? -8 : fighter.state === 'attack' ? 6 : 0;
+  const bodyY = bob;
+  ctx.translate(lean, bodyY);
+
+  // Back leg.
+  const backFootX = fighter.state === 'jump' ? -12 : -14 - swing;
+  limb(ctx, 0, hipY, backFootX, -2, 10, c.pants);
+  // Front leg: extended on a kick, tucked on a jump.
+  if (fighter.state === 'attack' && fighter.attackKind === 'kick') {
+    const reach = fighter.currentAttack.range * 0.7 * ext;
+    limb(ctx, 0, hipY, reach, -38, 10, c.pants);
+    limb(ctx, reach, -38, reach + 12, -30, 8, c.boots);
+  } else if (fighter.state === 'jump') {
+    limb(ctx, 0, hipY, 14, -24, 10, c.pants);
+    limb(ctx, 14, -24, 24, -10, 8, c.boots);
+  } else {
+    limb(ctx, 0, hipY, 16 + swing, -2, 10, c.pants);
+    limb(ctx, 16 + swing, -2, 24 + swing, -2, 8, c.boots);
+  }
+  limb(ctx, backFootX, -2, backFootX - 6, -2, 8, c.boots);
+
+  // Torso.
+  const torsoW = fighter.def.id === 'bram' ? 38 : 28;
+  roundedRect(ctx, -torsoW / 2, chestY - 14, torsoW, hipY - chestY + 22, 9, c.gi);
+  // Belt and trim.
+  ctx.fillStyle = c.trim;
+  ctx.fillRect(-torsoW / 2, hipY - 2, torsoW, 5);
+  if (fighter.def.id === 'bram') {
+    ctx.fillStyle = c.trim;
+    ctx.beginPath();
+    ctx.arc(-torsoW / 2 + 2, chestY - 4, 9, 0, Math.PI * 2);
+    ctx.arc(torsoW / 2 - 2, chestY - 4, 9, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Back arm.
+  limb(ctx, -4, chestY - 6, -18, chestY + 12, 8, c.skin);
+  // Front arm: extended on a punch or a special, guard up on a block.
+  if (fighter.state === 'attack' && (fighter.attackKind === 'punch' || fighter.attackKind === 'special')) {
+    const reach = 16 + fighter.currentAttack.range * 0.55 * ext;
+    limb(ctx, 4, chestY - 6, reach, chestY - 10, 9, c.skin);
+    ctx.fillStyle = c.skin;
+    ctx.beginPath();
+    ctx.arc(reach + 6, chestY - 10, 7, 0, Math.PI * 2);
+    ctx.fill();
+    if (fighter.attackKind === 'special') {
+      ctx.globalAlpha = 0.55;
+      ctx.fillStyle = fighter.def.id === 'kira' ? '#ff7a4d' : '#4dd8ff';
+      ctx.beginPath();
+      ctx.arc(reach + 6, chestY - 10, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  } else if (fighter.state === 'block') {
+    limb(ctx, 4, chestY - 6, 20, chestY - 22, 9, c.skin);
+    limb(ctx, -4, chestY - 6, 14, chestY - 26, 8, c.skin);
+  } else if (fighter.state === 'hit') {
+    limb(ctx, 4, chestY - 6, -14, chestY - 24, 8, c.skin);
+  } else {
+    limb(ctx, 4, chestY - 6, 18, chestY + 2, 9, c.skin);
+    ctx.fillStyle = c.skin;
+    ctx.beginPath();
+    ctx.arc(18, chestY + 2, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Head.
+  ctx.fillStyle = c.skin;
+  ctx.beginPath();
+  ctx.arc(4, headY, 12, 0, Math.PI * 2);
+  ctx.fill();
+  // Eyes look toward the foe.
+  ctx.fillStyle = '#1c1230';
+  ctx.beginPath();
+  ctx.arc(10, headY - 1, 2, 0, Math.PI * 2);
+  ctx.fill();
+  if (fighter.def.id === 'kira') {
+    // Headband with two trailing ribbons.
+    ctx.fillStyle = c.hair;
+    ctx.fillRect(-8, headY - 12, 24, 5);
+    const wave = Math.sin(fighter.animTime * 0.2) * 4;
+    limb(ctx, -8, headY - 10, -24, headY - 6 + wave, 4, c.hair);
+    limb(ctx, -8, headY - 8, -22, headY + 2 + wave, 4, '#ffb347');
+    // Ponytail.
+    limb(ctx, -6, headY - 8, -20, headY - 22, 6, '#3a1c14');
+  } else {
+    // Mohawk.
+    ctx.fillStyle = c.hair;
+    ctx.beginPath();
+    ctx.moveTo(-6, headY - 10);
+    ctx.lineTo(-2, headY - 26);
+    ctx.lineTo(2, headY - 12);
+    ctx.lineTo(6, headY - 26);
+    ctx.lineTo(10, headY - 12);
+    ctx.lineTo(12, headY - 10);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function healthBar(ctx, x, y, w, mirror, fighter, accent) {
+  // Ghost bar: the pale trail left behind by recent damage.
+  fighter.displayHealth += (fighter.health - fighter.displayHealth) * 0.06;
+  if (Math.abs(fighter.displayHealth - fighter.health) < 0.2) fighter.displayHealth = fighter.health;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+  roundedRect(ctx, x - 3, y - 3, w + 6, 22, 8, 'rgba(0, 0, 0, 0.55)');
+  const ghostW = (w * fighter.displayHealth) / 100;
+  const hpW = (w * fighter.health) / 100;
+  ctx.fillStyle = '#f4ead8';
+  if (mirror) ctx.fillRect(x + w - ghostW, y, ghostW, 16);
+  else ctx.fillRect(x, y, ghostW, 16);
+  const grad = ctx.createLinearGradient(x, y, x + w, y);
+  if (mirror) {
+    grad.addColorStop(0, '#7ef0d4');
+    grad.addColorStop(1, '#37b6ff');
+  } else {
+    grad.addColorStop(0, '#ffb347');
+    grad.addColorStop(1, '#ff5a3c');
+  }
+  ctx.fillStyle = grad;
+  if (mirror) ctx.fillRect(x + w - hpW, y, hpW, 16);
+  else ctx.fillRect(x, y, hpW, 16);
+  // Low health flashes the bar's edge.
+  if (fighter.health <= 25 && fighter.health > 0 && Math.floor(Date.now() / 300) % 2 === 0) {
+    ctx.strokeStyle = '#ff3b30';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x - 3, y - 3, w + 6, 22);
+  }
+  return hpW;
+}
+
+export function drawHud(ctx, match, fighters) {
+  const [a, b] = fighters;
+  ctx.textBaseline = 'alphabetic';
+  // Names.
+  ctx.font = 'bold 20px "Trebuchet MS", Verdana, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ff7a4d';
+  ctx.fillText(`${a.name} — ${a.def.title}`, 24, 30);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#4dd8ff';
+  ctx.fillText(`${b.def.title} — ${b.name}`, 936, 30);
+  // Health bars.
+  healthBar(ctx, 24, 40, 400, false, a, '#ff7a4d');
+  healthBar(ctx, 536, 40, 400, true, b, '#4dd8ff');
+  // Timer.
+  ctx.fillStyle = '#1a1430';
+  ctx.beginPath();
+  ctx.arc(480, 48, 26, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#ffb347';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.fillStyle = '#f4ead8';
+  ctx.font = 'bold 26px "Trebuchet MS", Verdana, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(String(match.timerSeconds), 480, 57);
+  // Which round this is, under the timer.
+  ctx.font = 'bold 11px "Trebuchet MS", Verdana, sans-serif';
+  ctx.fillStyle = 'rgba(244, 234, 216, 0.75)';
+  ctx.fillText(`ROUND ${match.round}`, 480, 92);
+  // Round pips.
+  for (let i = 0; i < 2; i++) {
+    ctx.fillStyle = a.wins > i ? '#ffb347' : 'rgba(244, 234, 216, 0.25)';
+    ctx.beginPath();
+    ctx.arc(36 + i * 22, 76, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = b.wins > i ? '#4dd8ff' : 'rgba(244, 234, 216, 0.25)';
+    ctx.beginPath();
+    ctx.arc(924 - i * 22, 76, 7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Meters.
+  drawMeter(ctx, 24, 88, 200, false, a);
+  drawMeter(ctx, 736, 88, 200, true, b);
+  // Fight hint.
+  ctx.font = '13px "Trebuchet MS", Verdana, sans-serif';
+  ctx.fillStyle = 'rgba(244, 234, 216, 0.65)';
+  ctx.textAlign = 'center';
+  ctx.fillText('P1: A/D move · W jump · S block · F jab · G kick · H special      P2: ←/→ move · ↑ jump · ↓ block · K punch · L kick · ; special', 480, 528);
+}
+
+function drawMeter(ctx, x, y, w, mirror, fighter) {
+  const ready = fighter.meter >= 50;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+  roundedRect(ctx, x - 2, y - 2, w + 4, 10, 5, 'rgba(0, 0, 0, 0.55)');
+  const fillW = (w * fighter.meter) / 100;
+  ctx.fillStyle = ready ? (fighter.index === 0 ? '#ffb347' : '#4dd8ff') : '#8a7a9e';
+  if (mirror) ctx.fillRect(x + w - fillW, y, fillW, 6);
+  else ctx.fillRect(x, y, fillW, 6);
+  if (ready) {
+    ctx.font = 'bold 11px "Trebuchet MS", Verdana, sans-serif';
+    ctx.fillStyle = '#ffe9a8';
+    ctx.textAlign = mirror ? 'left' : 'right';
+    ctx.fillText('SPECIAL READY', mirror ? x - 8 - 96 : x + w + 8, y + 6);
+    ctx.textAlign = 'center';
+  }
+}
+
+export function drawBannerText(ctx, main, sub, stateTime) {
+  const pop = Math.min(1, stateTime / 12);
+  const scale = 1.35 - 0.35 * pop;
+  ctx.save();
+  ctx.translate(480, 240);
+  ctx.scale(scale, scale);
+  ctx.globalAlpha = Math.min(1, pop * 1.4);
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 64px "Trebuchet MS", Verdana, sans-serif';
+  ctx.shadowColor = 'rgba(255, 122, 77, 0.9)';
+  ctx.shadowBlur = 26;
+  ctx.fillStyle = '#ffb347';
+  ctx.fillText(main, 0, 0);
+  ctx.shadowBlur = 0;
+  if (sub) {
+    ctx.font = '20px "Trebuchet MS", Verdana, sans-serif';
+    ctx.fillStyle = '#f4ead8';
+    ctx.fillText(sub, 0, 36);
+  }
+  ctx.restore();
+}
+
+export function drawTitle(ctx, timeMs, fighters) {
+  const t = timeMs / 1000;
+  ctx.fillStyle = 'rgba(13, 10, 26, 0.72)';
+  ctx.fillRect(0, 0, 960, 540);
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 72px "Trebuchet MS", Verdana, sans-serif';
+  ctx.shadowColor = 'rgba(255, 122, 77, 0.9)';
+  ctx.shadowBlur = 30;
+  ctx.fillStyle = '#ffb347';
+  ctx.fillText('EMBER CLASH', 480, 120);
+  ctx.shadowBlur = 0;
+  ctx.font = 'bold 24px "Trebuchet MS", Verdana, sans-serif';
+  ctx.fillStyle = '#f4ead8';
+  ctx.fillText('— ROOFTOP RIVALS —', 480, 158);
+  ctx.font = '16px "Trebuchet MS", Verdana, sans-serif';
+  ctx.fillStyle = '#b9a8d8';
+  ctx.fillText('Two fighters. One rooftop. Best of 3 rounds, 60 seconds a round.', 480, 188);
+  // Fighter cards.
+  drawTitleCard(ctx, 250, 300, fighters[0], '#ff7a4d');
+  drawTitleCard(ctx, 710, 300, fighters[1], '#4dd8ff');
+  ctx.font = '15px "Trebuchet MS", Verdana, sans-serif';
+  ctx.fillStyle = '#f4ead8';
+  ctx.fillText('P1 KIRA: A/D move · W jump · S block · F jab · G kick · H special', 480, 420);
+  ctx.fillText('P2 BRAM: ←/→ move · ↑ jump · ↓ block · K punch · L kick · ; special', 480, 444);
+  if (Math.sin(t * 4) > -0.2) {
+    ctx.font = 'bold 22px "Trebuchet MS", Verdana, sans-serif';
+    ctx.fillStyle = '#ffe9a8';
+    ctx.fillText('PRESS ENTER OR CLICK TO FIGHT', 480, 492);
+  }
+  ctx.font = '13px "Trebuchet MS", Verdana, sans-serif';
+  ctx.fillStyle = 'rgba(244, 234, 216, 0.6)';
+  ctx.fillText('Hold away from your foe to block. Land hits to charge your meter — a full half-meter fires your special.', 480, 518);
+}
+
+function drawTitleCard(ctx, x, y, fighter, accent) {
+  ctx.fillStyle = 'rgba(26, 20, 48, 0.9)';
+  roundedRect(ctx, x - 130, y - 78, 260, 156, 12, 'rgba(26, 20, 48, 0.9)');
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x - 130, y - 78, 260, 156);
+  // A small idle pose of the fighter, drawn large. The ghost stands at the
+  // card's origin (x/y zeroed), because drawFighter translates by its own
+  // position and the card already placed the context.
+  ctx.save();
+  ctx.translate(x, y + 30);
+  ctx.scale(1.6, 1.6);
+  const ghost = { ...fighter, x: 0, y: 0, state: 'idle', facing: fighter.index === 0 ? 1 : -1, animTime: fighter.animTime, currentAttack: null, attackKind: null, blockCrouch: false };
+  drawFighter(ctx, ghost);
+  ctx.restore();
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 22px "Trebuchet MS", Verdana, sans-serif';
+  ctx.fillStyle = accent;
+  ctx.fillText(fighter.name, x, y - 52);
+  ctx.font = '14px "Trebuchet MS", Verdana, sans-serif';
+  ctx.fillStyle = '#b9a8d8';
+  ctx.fillText(fighter.def.title, x, y - 32);
+  ctx.fillStyle = '#f4ead8';
+  ctx.font = '13px "Trebuchet MS", Verdana, sans-serif';
+  const atk = fighter.def;
+  ctx.fillText(`${atk.punch.name} ${atk.punch.damage} · ${atk.kick.name} ${atk.kick.damage} · ${atk.special.name} ${atk.special.damage}`, x, y + 58);
+}
+
+export function drawPause(ctx) {
+  ctx.fillStyle = 'rgba(13, 10, 26, 0.7)';
+  ctx.fillRect(0, 0, 960, 540);
+  drawBannerText(ctx, 'PAUSED', 'Press P to resume', 12);
+}
+
+export function drawMatchEnd(ctx, match) {
+  const winner = match.fighters[match.winner];
+  ctx.fillStyle = 'rgba(13, 10, 26, 0.66)';
+  ctx.fillRect(0, 0, 960, 540);
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 58px "Trebuchet MS", Verdana, sans-serif';
+  ctx.shadowColor = 'rgba(255, 122, 77, 0.9)';
+  ctx.shadowBlur = 26;
+  ctx.fillStyle = match.winner === 0 ? '#ff7a4d' : '#4dd8ff';
+  ctx.fillText(`${winner.name} WINS THE MATCH`, 480, 230);
+  ctx.shadowBlur = 0;
+  ctx.font = '22px "Trebuchet MS", Verdana, sans-serif';
+  ctx.fillStyle = '#f4ead8';
+  ctx.fillText(`Rounds: ${match.wins[0]} — ${match.wins[1]}`, 480, 272);
+  ctx.font = '18px "Trebuchet MS", Verdana, sans-serif';
+  ctx.fillStyle = '#b9a8d8';
+  ctx.fillText('Press R or Enter for a rematch', 480, 312);
+}

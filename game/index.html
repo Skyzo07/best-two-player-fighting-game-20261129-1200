@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ember Clash — Rooftop Rivals | two-player fighting game</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: #0d0a1a; color: #f4ead8;
+    font-family: "Trebuchet MS", Verdana, sans-serif;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  header { text-align: center; padding: 18px 12px 6px; }
+  h1 {
+    margin: 0; font-size: 34px; letter-spacing: 4px; color: #ffb347;
+    text-shadow: 0 0 18px rgba(255, 140, 40, .55);
+  }
+  header p { margin: 6px 0 0; color: #b9a8d8; font-size: 14px; }
+  #wrap { width: min(980px, 96vw); }
+  canvas {
+    display: block; width: 100%; height: auto; background: #14102a;
+    border: 2px solid #4a2d6b; border-radius: 10px;
+    box-shadow: 0 0 40px rgba(120, 60, 220, .35);
+  }
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 14px 0 26px; }
+  .card { background: #1a1430; border: 1px solid #3a2b5c; border-radius: 8px; padding: 12px 14px; }
+  .card h2 { margin: 0 0 8px; font-size: 16px; }
+  .p1 h2 { color: #ff7a4d; }
+  .p2 h2 { color: #4dd8ff; }
+  table { border-collapse: collapse; font-size: 14px; }
+  td { padding: 2px 10px 2px 0; }
+  td:first-child { color: #ffd98a; font-weight: bold; white-space: nowrap; }
+  footer { color: #8d7fb0; font-size: 12px; padding-bottom: 18px; text-align: center; }
+  kbd { background: #2a2145; border: 1px solid #554a7a; border-radius: 4px; padding: 0 5px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>EMBER CLASH</h1>
+  <p>Rooftop Rivals &mdash; a two-player fighting game. Best of 3 rounds, 60 seconds a round.</p>
+</header>
+<div id="wrap">
+  <canvas id="game" width="960" height="540" tabindex="0" aria-label="Ember Clash fighting game"></canvas>
+  <noscript><p style="text-align:center;color:#ffb347">Ember Clash needs JavaScript to run.</p></noscript>
+  <p style="text-align:center;color:#b9a8d8;font-size:14px;margin:10px 0 0">How to win: out-space your foe with the long kick, punish whiffed specials, and block the heavy hits — chip damage can never finish you.</p>
+  <div class="controls">
+    <div class="card p1">
+      <h2>Player 1 &mdash; KIRA, the Ember Blade</h2>
+      <table>
+        <tr><td><kbd>A</kbd> / <kbd>D</kbd></td><td>Move left / right (hold away from your foe to block)</td></tr>
+        <tr><td><kbd>W</kbd></td><td>Jump</td></tr>
+        <tr><td><kbd>S</kbd></td><td>Crouch &amp; block</td></tr>
+        <tr><td><kbd>F</kbd></td><td>Jab &mdash; fast, short reach</td></tr>
+        <tr><td><kbd>G</kbd></td><td>Roundhouse &mdash; long reach</td></tr>
+        <tr><td><kbd>H</kbd></td><td>Ember Rush &mdash; special (needs half a meter)</td></tr>
+      </table>
+    </div>
+    <div class="card p2">
+      <h2>Player 2 &mdash; BRAM, the Quake</h2>
+      <table>
+        <tr><td><kbd>&larr;</kbd> / <kbd>&rarr;</kbd></td><td>Move left / right (hold away from your foe to block)</td></tr>
+        <tr><td><kbd>&uarr;</kbd></td><td>Jump</td></tr>
+        <tr><td><kbd>&darr;</kbd></td><td>Crouch &amp; block</td></tr>
+        <tr><td><kbd>K</kbd></td><td>Haymaker &mdash; heavy straight punch</td></tr>
+        <tr><td><kbd>L</kbd></td><td>Stomp kick &mdash; long reach</td></tr>
+        <tr><td><kbd>;</kbd></td><td>Quake Slam &mdash; special (needs half a meter)</td></tr>
+      </table>
+    </div>
+  </div>
+  <footer>Enter: start &nbsp;&middot;&nbsp; P: pause &nbsp;&middot;&nbsp; M: mute &nbsp;&middot;&nbsp; R: rematch &nbsp;&middot;&nbsp; Everything is drawn and sounded in code; nothing is loaded from the network.</footer>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

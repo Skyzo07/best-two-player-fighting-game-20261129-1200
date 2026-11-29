@@ -1,0 +1,155 @@
+// Ember Clash — synthesized sound.
+// Every sound is made with the Web Audio API at run time: oscillators and
+// filtered noise, no audio files. The context is created on the first user
+// gesture (a key press or a click), and everything is guarded so a browser
+// without audio still plays the game silently.
+
+const MUSIC_STEPS = [
+  55.0, 0, 55.0, 65.41, 49.0, 0, 58.27, 73.42,
+  55.0, 0, 55.0, 82.41, 49.0, 58.27, 65.41, 73.42,
+];
+
+export class SoundBank {
+  constructor() {
+    this.ctx = null;
+    this.master = null;
+    this.muted = false;
+    this.musicTimer = null;
+    this.musicStep = 0;
+  }
+
+  unlock() {
+    if (this.ctx !== null) {
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      return;
+    }
+    try {
+      const Ctor = window.AudioContext || window.webkitAudioContext;
+      if (!Ctor) return;
+      this.ctx = new Ctor();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = 0.5;
+      this.master.connect(this.ctx.destination);
+    } catch {
+      this.ctx = null;
+    }
+  }
+
+  setMuted(muted) {
+    this.muted = muted;
+    if (this.master !== null) this.master.gain.value = muted ? 0 : 0.5;
+  }
+
+  tone(freq, endFreq, duration, type, gain) {
+    if (this.ctx === null || this.muted) return;
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const amp = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (endFreq !== null) osc.frequency.exponentialRampToValueAtTime(Math.max(1, endFreq), now + duration);
+      amp.gain.setValueAtTime(gain, now);
+      amp.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(amp);
+      amp.connect(this.master);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    } catch {
+      // Audio is decoration; a failure here must never stop the game.
+    }
+  }
+
+  noise(duration, gain, filterFreq) {
+    if (this.ctx === null || this.muted) return;
+    try {
+      const now = this.ctx.currentTime;
+      const length = Math.max(1, Math.floor(this.ctx.sampleRate * duration));
+      const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length);
+      const source = this.ctx.createBufferSource();
+      source.buffer = buffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = filterFreq;
+      const amp = this.ctx.createGain();
+      amp.gain.value = gain;
+      source.connect(filter);
+      filter.connect(amp);
+      amp.connect(this.master);
+      source.start(now);
+    } catch {
+      // Audio is decoration; a failure here must never stop the game.
+    }
+  }
+
+  punch() {
+    this.noise(0.08, 0.5, 900);
+    this.tone(160, 60, 0.12, 'sine', 0.5);
+  }
+
+  kick() {
+    this.noise(0.12, 0.55, 600);
+    this.tone(120, 45, 0.18, 'sine', 0.6);
+  }
+
+  specialHit() {
+    this.noise(0.2, 0.6, 1400);
+    this.tone(220, 40, 0.3, 'sawtooth', 0.4);
+    this.tone(440, 90, 0.25, 'square', 0.2);
+  }
+
+  block() {
+    this.tone(1250, 900, 0.06, 'square', 0.18);
+    this.noise(0.05, 0.25, 3200);
+  }
+
+  swing() {
+    this.noise(0.07, 0.16, 1800);
+  }
+
+  jump() {
+    this.noise(0.09, 0.12, 2400);
+    this.tone(300, 520, 0.1, 'sine', 0.08);
+  }
+
+  deny() {
+    this.tone(220, 180, 0.09, 'square', 0.15);
+  }
+
+  bell() {
+    this.tone(880, 880, 0.7, 'sine', 0.3);
+    this.tone(1318, 1318, 0.55, 'sine', 0.18);
+  }
+
+  ko() {
+    this.tone(110, 38, 0.9, 'sine', 0.7);
+    this.noise(0.5, 0.4, 500);
+  }
+
+  select() {
+    this.tone(660, 990, 0.08, 'square', 0.15);
+  }
+
+  startMusic() {
+    if (this.ctx === null || this.musicTimer !== null) return;
+    this.musicStep = 0;
+    this.musicTimer = window.setInterval(() => this.musicTick(), 210);
+  }
+
+  stopMusic() {
+    if (this.musicTimer !== null) {
+      window.clearInterval(this.musicTimer);
+      this.musicTimer = null;
+    }
+  }
+
+  musicTick() {
+    if (this.ctx === null || this.muted) return;
+    const freq = MUSIC_STEPS[this.musicStep % MUSIC_STEPS.length];
+    this.musicStep++;
+    if (freq > 0) this.tone(freq, freq, 0.19, 'square', 0.07);
+    if (this.musicStep % 2 === 0) this.noise(0.03, 0.05, 6000);
+  }
+}

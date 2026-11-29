@@ -1,0 +1,272 @@
+// Ember Clash — one fighter.
+// Movement, jumping, blocking, attacks and damage live here. A fighter is a
+// small state machine: idle, walk, jump, block, attack, hit, blockstun, ko.
+// Attacks run in three phases (startup, active, recovery) taken from config.js,
+// and the hit is applied once, during the active frames, against the opponent's
+// hurtbox. The fighter never draws itself and never plays a sound; it reports
+// what happened as events the main loop turns into sparks and sounds.
+
+import {
+  ARENA_LEFT, ARENA_RIGHT, GRAVITY, GROUND_Y, MAX_HEALTH, MAX_METER,
+  SPECIAL_COST, CHIP_DAMAGE,
+} from './config.js';
+
+const BLOCKSTUN_FRAMES = 9;
+const HITSTUN_FRAMES = { punch: 10, kick: 14, special: 20 };
+
+export class Fighter {
+  constructor(def, x, facing, index) {
+    this.def = def;
+    this.index = index;
+    this.name = def.name;
+    this.x = x;
+    this.y = GROUND_Y;
+    this.vx = 0;
+    this.vy = 0;
+    this.facing = facing;
+    this.health = MAX_HEALTH;
+    this.meter = 0;
+    this.displayHealth = MAX_HEALTH;
+    this.state = 'idle';
+    this.stateTime = 0;
+    this.animTime = 0;
+    this.onGround = true;
+    this.blockCrouch = false;
+    this.currentAttack = null;
+    this.attackKind = null;
+    this.attackHitDone = false;
+    this.stunFrames = 0;
+    this.wins = 0;
+  }
+
+  get width() {
+    return this.def.width;
+  }
+
+  // The hurtbox height by pose: crouching low dodges nothing by itself, but a
+  // jumping foe above 130 pixels cannot be clipped by a grounded attack.
+  currentHeight() {
+    if (this.state === 'ko') return 34;
+    if (this.state === 'block' && this.blockCrouch) return 64;
+    if (this.state === 'jump') return 92;
+    return this.def.height;
+  }
+
+  reset(x, facing) {
+    this.x = x;
+    this.y = GROUND_Y;
+    this.vx = 0;
+    this.vy = 0;
+    this.facing = facing;
+    this.health = MAX_HEALTH;
+    this.meter = 0;
+    this.displayHealth = MAX_HEALTH;
+    this.state = 'idle';
+    this.stateTime = 0;
+    this.onGround = true;
+    this.blockCrouch = false;
+    this.currentAttack = null;
+    this.attackKind = null;
+    this.attackHitDone = false;
+  }
+
+  setState(next) {
+    if (this.state !== next) {
+      this.state = next;
+      this.stateTime = 0;
+    }
+  }
+
+  isBlocking() {
+    return this.state === 'block' && this.onGround;
+  }
+
+  // One logic frame. `bindings` is this fighter's key map, `input` the shared
+  // keyboard state, `opponent` the other fighter, `events` the frame's outbox.
+  update(bindings, input, opponent, events) {
+    this.stateTime++;
+    this.animTime++;
+
+    if (this.state === 'ko') {
+      this.applyPhysics(events);
+      return;
+    }
+
+    if (this.state === 'hit' || this.state === 'blockstun') {
+      if (this.stateTime >= this.stunFrames) this.setState('idle');
+      this.applyPhysics(events);
+      return;
+    }
+
+    if (this.state === 'attack') {
+      const attack = this.currentAttack;
+      const firstActive = attack.startup + 1;
+      const lastActive = attack.startup + attack.active;
+      if (this.stateTime >= firstActive && this.stateTime <= lastActive && !this.attackHitDone) {
+        this.tryHit(opponent, attack, events);
+      }
+      if (this.stateTime >= attack.startup + attack.active + attack.recovery) {
+        this.currentAttack = null;
+        this.setState('idle');
+      }
+      this.applyPhysics(events);
+      return;
+    }
+
+    // Away from the foe is the direction opposite this fighter's facing.
+    const awayCode = this.facing === 1 ? bindings.left : bindings.right;
+    const holdingAway = input.isDown(awayCode);
+    const holdingDown = input.isDown(bindings.down);
+
+    if (this.onGround) {
+      if (holdingDown) {
+        this.setState('block');
+        this.blockCrouch = true;
+        this.vx = 0;
+      } else if (holdingAway) {
+        this.setState('block');
+        this.blockCrouch = false;
+        this.vx = 0;
+      } else if (input.isDown(bindings.left) || input.isDown(bindings.right)) {
+        const dir = input.isDown(bindings.left) ? -1 : 1;
+        this.setState('walk');
+        this.vx = dir * this.def.walkSpeed;
+        if (this.animTime % 18 === 0) events.push({ type: 'dust', x: this.x, y: GROUND_Y });
+      } else {
+        this.setState('idle');
+        this.vx = 0;
+      }
+
+      if (input.wasPressed(bindings.jump)) {
+        this.vy = -this.def.jumpVelocity;
+        this.onGround = false;
+        this.setState('jump');
+        events.push({ type: 'dust', x: this.x, y: GROUND_Y });
+        events.push({ type: 'jump', x: this.x, y: this.y });
+      } else if (input.wasPressed(bindings.punch)) {
+        this.startAttack('punch', events);
+      } else if (input.wasPressed(bindings.kick)) {
+        this.startAttack('kick', events);
+      } else if (input.wasPressed(bindings.special)) {
+        this.startAttack('special', events);
+      }
+    } else {
+      // A little air control, never more than the walk speed.
+      if (input.isDown(bindings.left)) this.vx = Math.max(this.vx - 0.2, -this.def.walkSpeed);
+      if (input.isDown(bindings.right)) this.vx = Math.min(this.vx + 0.2, this.def.walkSpeed);
+      this.setState('jump');
+    }
+
+    // A free fighter always turns to face the foe.
+    if (this.state !== 'attack') this.facing = opponent.x >= this.x ? 1 : -1;
+
+    this.applyPhysics(events);
+  }
+
+  // A frame with no input: used during round intros, round ends and the
+  // match-end screen, so a knocked-out fighter still falls and settles.
+  idleTick(opponent) {
+    this.stateTime++;
+    this.animTime++;
+    if (this.state !== 'ko' && this.state !== 'hit' && this.state !== 'blockstun') {
+      this.setState('idle');
+      this.vx = 0;
+    }
+    if (this.state !== 'attack') this.facing = opponent.x >= this.x ? 1 : -1;
+    this.applyPhysics([]);
+  }
+
+  startAttack(kind, events) {
+    const attack = this.def[kind];
+    if (kind === 'special') {
+      if (this.meter < SPECIAL_COST) {
+        events.push({ type: 'deny', x: this.x, y: this.y - 110 });
+        return;
+      }
+      this.meter -= SPECIAL_COST;
+    }
+    this.currentAttack = attack;
+    this.attackKind = kind;
+    this.attackHitDone = false;
+    this.state = 'attack';
+    this.stateTime = 0;
+    this.vx = this.facing * (attack.lunge || 0);
+    events.push({ type: 'swing', kind, x: this.x, y: this.y });
+  }
+
+  tryHit(opponent, attack, events) {
+    if (opponent.state === 'ko') return;
+    // Too high above to be reached by a grounded attack.
+    if (opponent.y < this.y - 130) return;
+    const reach = attack.range + opponent.width / 2;
+    const forward = (opponent.x - this.x) * this.facing;
+    if (forward < -10 || forward > reach) return;
+    this.attackHitDone = true;
+    const blocked = opponent.isBlocking();
+    opponent.takeHit(
+      blocked ? CHIP_DAMAGE : attack.damage,
+      attack.knockback, this.facing, blocked, this.attackKind, events,
+    );
+    this.meter = Math.min(MAX_METER, this.meter + (attack.meterGain || 8));
+    events.push({
+      type: blocked ? 'block' : 'hit',
+      kind: this.attackKind,
+      x: opponent.x - this.facing * 20,
+      y: opponent.y - opponent.currentHeight() * 0.6,
+      damage: blocked ? CHIP_DAMAGE : attack.damage,
+      blocked,
+    });
+  }
+
+  takeHit(damage, knockback, direction, blocked, kind, events) {
+    if (this.state === 'ko') return;
+    if (blocked) {
+      // Chip damage can never finish a fighter.
+      this.health = Math.max(1, this.health - damage);
+      this.meter = Math.min(MAX_METER, this.meter + 3);
+      this.vx = direction * 1.5;
+      this.state = 'blockstun';
+      this.stunFrames = BLOCKSTUN_FRAMES;
+      this.stateTime = 0;
+    } else {
+      this.health = Math.max(0, this.health - damage);
+      this.meter = Math.min(MAX_METER, this.meter + 5);
+      this.vx = direction * knockback;
+      if (!this.onGround) this.vy = Math.min(this.vy, -3);
+      this.currentAttack = null;
+      this.state = 'hit';
+      this.stunFrames = HITSTUN_FRAMES[kind] || 10;
+      this.stateTime = 0;
+    }
+    if (this.health <= 0) {
+      this.state = 'ko';
+      this.stateTime = 0;
+      this.vy = -6;
+      this.vx = direction * 4;
+      this.onGround = false;
+      events.push({ type: 'ko', x: this.x, y: this.y - 60 });
+    }
+  }
+
+  applyPhysics(events) {
+    this.vy += GRAVITY;
+    this.x += this.vx;
+    this.y += this.vy;
+    // Friction on the ground, except while walking or lunging through an attack.
+    if (this.onGround && this.state !== 'walk' && this.state !== 'attack') this.vx *= 0.8;
+    const half = this.width / 2;
+    if (this.x < ARENA_LEFT + half) this.x = ARENA_LEFT + half;
+    if (this.x > ARENA_RIGHT - half) this.x = ARENA_RIGHT - half;
+    if (this.y >= GROUND_Y) {
+      if (!this.onGround && this.vy > 6) events.push({ type: 'dust', x: this.x, y: GROUND_Y });
+      this.y = GROUND_Y;
+      this.vy = 0;
+      if (!this.onGround) {
+        this.onGround = true;
+        if (this.state === 'jump') this.setState('idle');
+      }
+    } else {
+      this.onGround = false;
+    }
+  }
+}

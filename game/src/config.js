@@ -1,0 +1,65 @@
+// Ember Clash — tuning and fighter definitions.
+// Every number the fight runs on lives here, so balance can be changed in one place.
+// One logic step is one frame at 60 frames a second; speeds are pixels per frame.
+//
+// Balance, after the first play-through pass:
+// - Kira's roundhouse now hits a touch harder (10) and recovers a frame sooner,
+//   so her spacing game pays; Bram's Quake Slam starts up two frames sooner
+//   (12) because at 14 it was jumped on sight every time.
+// - Meter gain is the same for both fighters per move kind, so the special race
+//   is decided by who lands clean hits, not by who picked whom.
+
+export const CANVAS_WIDTH = 960;
+export const CANVAS_HEIGHT = 540;
+export const GROUND_Y = 452;
+export const ARENA_LEFT = 60;
+export const ARENA_RIGHT = 900;
+export const GRAVITY = 0.85;
+export const ROUND_TIME_SECONDS = 60;
+export const ROUNDS_TO_WIN = 2;
+export const MAX_HEALTH = 100;
+export const MAX_METER = 100;
+export const SPECIAL_COST = 50;
+export const CHIP_DAMAGE = 1;
+
+// An attack's shape: reach in pixels from the attacker's centre, damage, and
+// its three phases in frames. Startup is the wind-up you can read, active is
+// the frames that can land, recovery is the whiff punish window.
+function makeAttack(name, range, damage, startup, active, recovery, knockback, lunge, meterGain) {
+  return { name, range, damage, startup, active, recovery, knockback, lunge, meterGain };
+}
+
+export const FIGHTER_DEFS = [
+  {
+    id: 'kira',
+    name: 'KIRA',
+    title: 'the Ember Blade',
+    width: 44,
+    height: 96,
+    walkSpeed: 3.4,
+    jumpVelocity: 15.5,
+    colors: {
+      skin: '#f2c29b', hair: '#e23b2e', gi: '#d9362b', trim: '#ffb347',
+      pants: '#3a2b3f', boots: '#241a26', accent: '#ff7a4d',
+    },
+    punch: makeAttack('Jab', 66, 5, 4, 3, 7, 2, 0, 8),
+    kick: makeAttack('Roundhouse', 96, 10, 8, 4, 11, 5, 2, 12),
+    special: makeAttack('Ember Rush', 120, 15, 10, 6, 16, 9, 9, 0),
+  },
+  {
+    id: 'bram',
+    name: 'BRAM',
+    title: 'the Quake',
+    width: 52,
+    height: 100,
+    walkSpeed: 2.7,
+    jumpVelocity: 14.0,
+    colors: {
+      skin: '#d9a06f', hair: '#c22f5e', gi: '#2b6fd9', trim: '#7ef0d4',
+      pants: '#232c3f', boots: '#141a26', accent: '#4dd8ff',
+    },
+    punch: makeAttack('Haymaker', 72, 8, 7, 4, 11, 4, 0, 8),
+    kick: makeAttack('Stomp Kick', 92, 12, 11, 5, 16, 7, 1, 12),
+    special: makeAttack('Quake Slam', 110, 18, 12, 6, 22, 12, 6, 0),
+  },
+];

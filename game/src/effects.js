@@ -1,11 +1,16 @@
-// Ember Clash — hit sparks, dust, shockwave rings and screen shake.
+// Ember Clash — hit sparks, dust, shockwave rings, screen shake, floating
+// damage numbers and the knockout screen flash.
 // Particles are plain objects; nothing here knows about fighters or rounds,
 // it only takes positions and colours and draws them until they fade.
+// Damage numbers are particles too (kind 'text'): they rise, shrink slightly
+// and fade over about 40 frames, so a landed hit reads its damage at a glance.
 
 export class Effects {
   constructor() {
     this.particles = [];
     this.shake = 0;
+    // White flash over the whole stage, 0 to 1; the renderer draws it.
+    this.flash = 0;
   }
 
   addHitSpark(x, y, color) {
@@ -55,20 +60,46 @@ export class Effects {
     this.shake = Math.max(this.shake, 9);
   }
 
-  // The knockout burst: a ring plus a spray of sparks in the loser's colours.
+  // A floating damage number. `big` is for specials and combo finishers: a
+  // larger number in the attacker's accent colour instead of plain white.
+  // The number rises against gravity (a negative gravity here) so it floats
+  // up and away from the hit instead of falling back onto the fighters.
+  addDamageNumber(x, y, text, color, big) {
+    this.particles.push({
+      kind: 'text', x: x + (Math.random() - 0.5) * 10, y,
+      vx: (Math.random() - 0.5) * 0.6, vy: -1.6,
+      life: 42, max: 42, size: big ? 26 : 19, color,
+      text: String(text), gravity: -0.02,
+    });
+  }
+
+  // A short grey "BLOCK" label where a blocked hit was absorbed.
+  addBlockLabel(x, y) {
+    this.particles.push({
+      kind: 'text', x, y,
+      vx: 0, vy: -1.1,
+      life: 30, max: 30, size: 14, color: '#bfe9ff',
+      text: 'BLOCK', gravity: 0,
+    });
+  }
+
+  // The knockout burst: a ring plus a spray of sparks in the loser's colours,
+  // a white flash over the stage and the biggest shake in the game.
   addKOBlast(x, y, color) {
     this.addRing(x, y, color);
-    for (let i = 0; i < 24; i++) {
+    this.addRing(x, y, '#ffe9a8');
+    for (let i = 0; i < 30; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const speed = 3 + Math.random() * 6;
+      const speed = 3 + Math.random() * 7;
       this.particles.push({
         kind: 'dot', x, y,
         vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 2,
-        life: 18 + Math.random() * 14, max: 32,
+        life: 18 + Math.random() * 16, max: 34,
         size: 2 + Math.random() * 4, color, gravity: 0.3,
       });
     }
-    this.shake = Math.max(this.shake, 11);
+    this.flash = 0.55;
+    this.shake = Math.max(this.shake, 13);
   }
 
   update() {
@@ -81,6 +112,8 @@ export class Effects {
     this.particles = this.particles.filter((p) => p.life > 0);
     this.shake *= 0.85;
     if (this.shake < 0.3) this.shake = 0;
+    this.flash *= 0.82;
+    if (this.flash < 0.02) this.flash = 0;
   }
 
   draw(ctx) {
@@ -94,6 +127,16 @@ export class Effects {
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size + progress * 70, 0, Math.PI * 2);
         ctx.stroke();
+      } else if (p.kind === 'text') {
+        ctx.globalAlpha = Math.min(1, alpha * 1.5);
+        ctx.font = `bold ${p.size}px "Trebuchet MS", Verdana, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(20, 10, 30, 0.85)';
+        ctx.strokeText(p.text, p.x, p.y);
+        ctx.fillStyle = p.color;
+        ctx.fillText(p.text, p.x, p.y);
       } else {
         ctx.globalAlpha = alpha;
         ctx.fillStyle = p.color;

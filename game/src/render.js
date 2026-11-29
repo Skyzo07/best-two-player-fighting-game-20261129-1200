@@ -1,9 +1,17 @@
 // Ember Clash — everything drawn.
 // The stage (a neon rooftop at dusk), the two fighters (drawn from code, no
-// image files), the HUD (health, meter, timer, round pips) and the screens
-// (title, banners, pause, match end). Every fighter is drawn in local space
-// facing right, from its feet; the caller mirrors it with scale() when the
-// fighter faces left.
+// image files), the HUD (health, meter, timer, round pips, combo) and the
+// screens (title, banners, pause, match end). Every fighter is drawn in local
+// space facing right, from its feet; the caller mirrors it with scale() when
+// the fighter faces left. Fighters are drawn at 1.2x their logic size so they
+// read at a glance on a screenshot: the reach the player feels is unchanged,
+// the sprite simply fills more of the frame.
+//
+// Hit feedback is drawn here, not in the fighter: a white flash over a
+// fighter in its first frames after a clean hit, a shield arc while blocking,
+// and a pulsing aura during a special's startup, so a special is telegraphed
+// before it lands. The match winner strikes a victory pose on the match-end
+// screen, drawn again large over the dimmed stage.
 
 // A fixed skyline so the stage looks the same on every machine.
 function skylineBuildings(seed, count, minW, maxW, minH, maxH) {
@@ -117,6 +125,25 @@ export function drawStage(ctx, timeMs) {
   ctx.fillStyle = blink ? '#ff7aa8' : '#8a4a66';
   ctx.fillText('EMBER', 0, 0);
   ctx.restore();
+  // Two searchlights sweeping the sky from the rooftop's far corners.
+  for (let i = 0; i < 2; i++) {
+    const baseX = i === 0 ? 150 : 810;
+    const sway = Math.sin(t * 0.45 + i * 2.6) * 0.5;
+    const tipX = baseX + Math.sin(sway - 0.5 + i * 1.0) * 260;
+    ctx.globalAlpha = 0.09;
+    ctx.fillStyle = '#fff2c8';
+    ctx.beginPath();
+    ctx.moveTo(baseX - 12, 452);
+    ctx.lineTo(tipX, 90);
+    ctx.lineTo(baseX + 12, 452);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(255, 242, 200, 0.5)';
+    ctx.beginPath();
+    ctx.arc(baseX, 448, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
   // String lights across the top of the stage.
   ctx.strokeStyle = 'rgba(20, 12, 36, 0.9)';
   ctx.lineWidth = 2;
@@ -164,6 +191,52 @@ export function drawStage(ctx, timeMs) {
   ctx.moveTo(0, 496);
   ctx.lineTo(960, 496);
   ctx.stroke();
+  // Rooftop clutter: two humming AC units with slowly turning fans, and an
+  // antenna at the right edge with a blinking red beacon.
+  for (const unitX of [60, 850]) {
+    roundedRect(ctx, unitX, 424, 56, 28, 4, '#241a33');
+    ctx.strokeStyle = '#3a2b5c';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(unitX, 424, 56, 28);
+    ctx.save();
+    ctx.translate(unitX + 28, 438);
+    ctx.rotate(t * 1.2);
+    ctx.strokeStyle = '#7a6a9e';
+    ctx.lineWidth = 3;
+    for (let b = 0; b < 3; b++) {
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(9, 0);
+      ctx.stroke();
+      ctx.rotate((Math.PI * 2) / 3);
+    }
+    ctx.restore();
+  }
+  ctx.strokeStyle = '#3a2b5c';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(920, 452);
+  ctx.lineTo(920, 356);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(920, 380);
+  ctx.lineTo(946, 368);
+  ctx.stroke();
+  if (Math.sin(t * 2.5) > 0) {
+    ctx.fillStyle = '#ff3b30';
+    ctx.shadowColor = '#ff3b30';
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.arc(920, 352, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+  // A soft vignette so the fighters, not the sky, hold the middle of the frame.
+  const vignette = ctx.createRadialGradient(480, 270, 240, 480, 270, 620);
+  vignette.addColorStop(0, 'rgba(10, 6, 20, 0)');
+  vignette.addColorStop(1, 'rgba(10, 6, 20, 0.32)');
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, 960, 540);
 }
 
 // How far a limb is extended, 0 to 1, from the attack's phase.
@@ -186,10 +259,14 @@ export function drawFighter(ctx, fighter) {
   const headY = crouch ? -80 : -102;
   const swing = fighter.state === 'walk' ? Math.sin(fighter.animTime * 0.28) * 9 : 0;
   const bob = fighter.state === 'idle' ? Math.sin(fighter.animTime * 0.09) * 1.5 : 0;
+  // The victory bounce: the winner hops lightly on the spot.
+  const victoryBounce = fighter.victory ? -Math.abs(Math.sin(fighter.animTime * 0.12)) * 7 : 0;
 
   ctx.save();
   ctx.translate(fighter.x, fighter.y);
-  ctx.scale(fighter.facing, 1);
+  // 1.2x draw scale: the sprite reads at screenshot size; the logic
+  // hitboxes in config.js are untouched.
+  ctx.scale(fighter.facing * 1.2, 1.2);
   // Shadow.
   ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
   ctx.beginPath();
@@ -212,8 +289,21 @@ export function drawFighter(ctx, fighter) {
   }
 
   const lean = fighter.state === 'hit' ? -8 : fighter.state === 'attack' ? 6 : 0;
-  const bodyY = bob;
+  const bodyY = bob + victoryBounce;
   ctx.translate(lean, bodyY);
+
+  // A special's startup is telegraphed: a pulsing aura gathers at the fist
+  // before the strike comes out, so it can be read and punished.
+  if (fighter.state === 'attack' && fighter.attackKind === 'special' && fighter.stateTime <= fighter.currentAttack.startup) {
+    const progress = fighter.stateTime / Math.max(1, fighter.currentAttack.startup);
+    const pulse = 0.25 + 0.25 * Math.sin(fighter.animTime * 0.6);
+    ctx.globalAlpha = pulse + progress * 0.35;
+    ctx.fillStyle = c.accent;
+    ctx.beginPath();
+    ctx.arc(20, chestY - 10, 14 + progress * 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
 
   // Back leg.
   const backFootX = fighter.state === 'jump' ? -12 : -14 - swing;
@@ -247,9 +337,20 @@ export function drawFighter(ctx, fighter) {
   }
 
   // Back arm.
-  limb(ctx, -4, chestY - 6, -18, chestY + 12, 8, c.skin);
+  if (fighter.victory) {
+    // Victory pose: both arms thrown up.
+    limb(ctx, -4, chestY - 6, -20, chestY - 34, 8, c.skin);
+  } else {
+    limb(ctx, -4, chestY - 6, -18, chestY + 12, 8, c.skin);
+  }
   // Front arm: extended on a punch or a special, guard up on a block.
-  if (fighter.state === 'attack' && (fighter.attackKind === 'punch' || fighter.attackKind === 'special')) {
+  if (fighter.victory) {
+    limb(ctx, 4, chestY - 6, 22, chestY - 36, 9, c.skin);
+    ctx.fillStyle = c.skin;
+    ctx.beginPath();
+    ctx.arc(22, chestY - 36, 6, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (fighter.state === 'attack' && (fighter.attackKind === 'punch' || fighter.attackKind === 'special')) {
     const reach = 16 + fighter.currentAttack.range * 0.55 * ext;
     limb(ctx, 4, chestY - 6, reach, chestY - 10, 9, c.skin);
     ctx.fillStyle = c.skin;
@@ -308,6 +409,39 @@ export function drawFighter(ctx, fighter) {
     ctx.lineTo(12, headY - 10);
     ctx.closePath();
     ctx.fill();
+  }
+
+  // The white hit flash: the body whites out for the first frames after a
+  // clean hit, so the hit reads even at a glance.
+  if (fighter.flashFrames > 0) {
+    ctx.globalAlpha = (fighter.flashFrames / 6) * 0.6;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.ellipse(2, -58, 30, 52, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(4, headY, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  // The block shield: a translucent arc in front of a blocking fighter, in
+  // their accent colour, so a block reads as a block and not a crouch.
+  if (fighter.state === 'block') {
+    ctx.globalAlpha = 0.55;
+    ctx.strokeStyle = c.accent;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(16, -58, 52, -1.1, 1.1);
+    ctx.stroke();
+    ctx.globalAlpha = 0.16;
+    ctx.fillStyle = c.accent;
+    ctx.beginPath();
+    ctx.moveTo(16, -58);
+    ctx.arc(16, -58, 52, -1.1, 1.1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
   }
   ctx.restore();
 }
@@ -387,11 +521,24 @@ export function drawHud(ctx, match, fighters) {
   // Meters.
   drawMeter(ctx, 24, 88, 200, false, a);
   drawMeter(ctx, 736, 88, 200, true, b);
+  // Live combos, under each fighter's meter: a combo of two or more hits
+  // shows its count in the attacker's accent colour.
+  drawCombo(ctx, 24, a, false);
+  drawCombo(ctx, 936, b, true);
   // Fight hint.
   ctx.font = '13px "Trebuchet MS", Verdana, sans-serif';
   ctx.fillStyle = 'rgba(244, 234, 216, 0.65)';
   ctx.textAlign = 'center';
   ctx.fillText('P1: A/D move · W jump · S block · F jab · G kick · H special      P2: ←/→ move · ↑ jump · ↓ block · K punch · L kick · ; special', 480, 528);
+}
+
+function drawCombo(ctx, x, fighter, mirror) {
+  if (fighter.combo < 2) return;
+  ctx.font = 'bold 16px "Trebuchet MS", Verdana, sans-serif';
+  ctx.fillStyle = fighter.def.colors.accent;
+  ctx.textAlign = mirror ? 'right' : 'left';
+  ctx.fillText(`${fighter.combo} HITS — COMBO!`, x, 124);
+  ctx.textAlign = 'center';
 }
 
 function drawMeter(ctx, x, y, w, mirror, fighter) {
@@ -403,11 +550,12 @@ function drawMeter(ctx, x, y, w, mirror, fighter) {
   if (mirror) ctx.fillRect(x + w - fillW, y, fillW, 6);
   else ctx.fillRect(x, y, fillW, 6);
   if (ready) {
+    // The label sits under the bar, centred on it, so it never overlaps the
+    // fill the way a label beside the bar did.
     ctx.font = 'bold 11px "Trebuchet MS", Verdana, sans-serif';
     ctx.fillStyle = '#ffe9a8';
-    ctx.textAlign = mirror ? 'left' : 'right';
-    ctx.fillText('SPECIAL READY', mirror ? x - 8 - 96 : x + w + 8, y + 6);
     ctx.textAlign = 'center';
+    ctx.fillText('SPECIAL READY', x + w / 2, y + 20);
   }
 }
 
@@ -448,7 +596,7 @@ export function drawTitle(ctx, timeMs, fighters) {
   ctx.fillStyle = '#f4ead8';
   ctx.fillText('— ROOFTOP RIVALS —', 480, 158);
   ctx.font = '16px "Trebuchet MS", Verdana, sans-serif';
-  ctx.fillStyle = '#b9a8d8';
+  ctx.fillStyle = '#d8cde8';
   ctx.fillText('Two fighters. One rooftop. Best of 3 rounds, 60 seconds a round.', 480, 188);
   // Fighter cards.
   drawTitleCard(ctx, 250, 300, fighters[0], '#ff7a4d');
@@ -457,11 +605,13 @@ export function drawTitle(ctx, timeMs, fighters) {
   ctx.fillStyle = '#f4ead8';
   ctx.fillText('P1 KIRA: A/D move · W jump · S block · F jab · G kick · H special', 480, 420);
   ctx.fillText('P2 BRAM: ←/→ move · ↑ jump · ↓ block · K punch · L kick · ; special', 480, 444);
-  if (Math.sin(t * 4) > -0.2) {
-    ctx.font = 'bold 22px "Trebuchet MS", Verdana, sans-serif';
-    ctx.fillStyle = '#ffe9a8';
-    ctx.fillText('PRESS ENTER OR CLICK TO FIGHT', 480, 492);
-  }
+  // The prompt pulses instead of blinking off, so it is always readable —
+  // and always present in a screenshot of the title screen.
+  ctx.font = 'bold 22px "Trebuchet MS", Verdana, sans-serif';
+  ctx.fillStyle = '#ffe9a8';
+  ctx.globalAlpha = 0.65 + 0.35 * Math.sin(t * 3);
+  ctx.fillText('PRESS ENTER OR CLICK TO FIGHT', 480, 492);
+  ctx.globalAlpha = 1;
   ctx.font = '13px "Trebuchet MS", Verdana, sans-serif';
   ctx.fillStyle = 'rgba(244, 234, 216, 0.6)';
   ctx.fillText('Hold away from your foe to block. Land hits to charge your meter — a full half-meter fires your special.', 480, 518);
@@ -473,26 +623,30 @@ function drawTitleCard(ctx, x, y, fighter, accent) {
   ctx.strokeStyle = accent;
   ctx.lineWidth = 2;
   ctx.strokeRect(x - 130, y - 78, 260, 156);
-  // A small idle pose of the fighter, drawn large. The ghost stands at the
-  // card's origin (x/y zeroed), because drawFighter translates by its own
-  // position and the card already placed the context.
+  // The fighter stands on the card's left, facing the middle of the screen;
+  // the text sits on the right, clear of the sprite. The card's own 0.85
+  // scale sits inside drawFighter's 1.2, so the sprite ends up just over
+  // life size and its head stays inside the card's top edge.
   ctx.save();
-  ctx.translate(x, y + 30);
-  ctx.scale(1.6, 1.6);
-  const ghost = { ...fighter, x: 0, y: 0, state: 'idle', facing: fighter.index === 0 ? 1 : -1, animTime: fighter.animTime, currentAttack: null, attackKind: null, blockCrouch: false };
+  ctx.translate(x - 82, y + 56);
+  ctx.scale(0.85, 0.85);
+  const ghost = { ...fighter, x: 0, y: 0, state: 'idle', facing: fighter.index === 0 ? 1 : -1, animTime: fighter.animTime, currentAttack: null, attackKind: null, blockCrouch: false, flashFrames: 0, victory: false };
   drawFighter(ctx, ghost);
   ctx.restore();
-  ctx.textAlign = 'center';
+  const tx = x - 28;
+  ctx.textAlign = 'left';
   ctx.font = 'bold 22px "Trebuchet MS", Verdana, sans-serif';
   ctx.fillStyle = accent;
-  ctx.fillText(fighter.name, x, y - 52);
+  ctx.fillText(`P${fighter.index + 1} · ${fighter.name}`, tx, y - 40);
   ctx.font = '14px "Trebuchet MS", Verdana, sans-serif';
   ctx.fillStyle = '#b9a8d8';
-  ctx.fillText(fighter.def.title, x, y - 32);
+  ctx.fillText(fighter.def.title, tx, y - 18);
   ctx.fillStyle = '#f4ead8';
   ctx.font = '13px "Trebuchet MS", Verdana, sans-serif';
   const atk = fighter.def;
-  ctx.fillText(`${atk.punch.name} ${atk.punch.damage} · ${atk.kick.name} ${atk.kick.damage} · ${atk.special.name} ${atk.special.damage}`, x, y + 58);
+  ctx.fillText(`${atk.punch.name} ${atk.punch.damage} · ${atk.kick.name} ${atk.kick.damage}`, tx, y + 10);
+  ctx.fillText(`${atk.special.name} ${atk.special.damage} (special)`, tx, y + 30);
+  ctx.textAlign = 'center';
 }
 
 export function drawPause(ctx) {
@@ -510,12 +664,20 @@ export function drawMatchEnd(ctx, match) {
   ctx.shadowColor = 'rgba(255, 122, 77, 0.9)';
   ctx.shadowBlur = 26;
   ctx.fillStyle = match.winner === 0 ? '#ff7a4d' : '#4dd8ff';
-  ctx.fillText(`${winner.name} WINS THE MATCH`, 480, 230);
+  ctx.fillText(`${winner.name} WINS THE MATCH`, 480, 150);
   ctx.shadowBlur = 0;
   ctx.font = '22px "Trebuchet MS", Verdana, sans-serif';
   ctx.fillStyle = '#f4ead8';
-  ctx.fillText(`Rounds: ${match.wins[0]} — ${match.wins[1]}`, 480, 272);
+  ctx.fillText(`Rounds: ${match.wins[0]} — ${match.wins[1]}`, 480, 195);
   ctx.font = '18px "Trebuchet MS", Verdana, sans-serif';
   ctx.fillStyle = '#b9a8d8';
-  ctx.fillText('Press R or Enter for a rematch', 480, 312);
+  ctx.fillText('Press R or Enter for a rematch', 480, 232);
+  // The winner again, large, striking the victory pose in front of the text,
+  // where the screenshot can see the pose instead of a dimmed idle fighter.
+  ctx.save();
+  ctx.translate(480, 505);
+  ctx.scale(1.6, 1.6);
+  const ghost = { ...winner, x: 0, y: 0, state: 'idle', facing: 1, animTime: winner.animTime, currentAttack: null, attackKind: null, blockCrouch: false, flashFrames: 0, victory: true };
+  drawFighter(ctx, ghost);
+  ctx.restore();
 }

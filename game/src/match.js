@@ -2,6 +2,10 @@
 // Owns the round flow: title, round intro, the fight itself, the round end
 // and the match end. It never moves a fighter; it only decides when rounds
 // start and end, who won them, and what the banner should say.
+//
+// The deciding round is announced as FINAL ROUND, not ROUND 3, so the stakes
+// read at a glance; when the match is won, the winner's `victory` flag is set
+// and the renderer draws the victory pose on the match-end screen.
 
 import { ROUND_TIME_SECONDS, ROUNDS_TO_WIN } from './config.js';
 
@@ -40,7 +44,13 @@ export class Match {
     this.timerFrames = ROUND_TIME_SECONDS * 60;
     this.state = 'intro';
     this.stateTime = 0;
-    this.banner = { main: `ROUND ${this.round}`, sub: 'First to 2 rounds takes the rooftop' };
+    // Round 3 only ever happens at one round each, so it is the decider.
+    // (A draw replays the same round number, so `round >= 3` also covers a
+    // replayed decider after a drawn FINAL ROUND.)
+    const deciding = this.round >= 3;
+    this.banner = deciding
+      ? { main: 'FINAL ROUND', sub: 'One round each — winner takes the rooftop' }
+      : { main: `ROUND ${this.round}`, sub: 'First to 2 rounds takes the rooftop' };
     this.roundWinner = -1;
     this.roundEndReason = '';
   }
@@ -96,8 +106,14 @@ export class Match {
       };
       this.wins[winnerIndex]++;
       this.fighters[winnerIndex].wins++;
-      if (this.wins[winnerIndex] >= ROUNDS_TO_WIN) this.winner = winnerIndex;
-      else this.round++;
+      if (this.wins[winnerIndex] >= ROUNDS_TO_WIN) {
+        this.winner = winnerIndex;
+        // The winner strikes the victory pose on the match-end screen.
+        this.fighters[winnerIndex].victory = true;
+        banner.sub = `${this.fighters[winnerIndex].name} takes the rooftop!`;
+      } else {
+        this.round++;
+      }
       this.banner = banner;
     } else {
       this.banner = {

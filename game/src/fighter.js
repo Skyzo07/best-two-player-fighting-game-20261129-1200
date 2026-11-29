@@ -5,10 +5,20 @@
 // and the hit is applied once, during the active frames, against the opponent's
 // hurtbox. The fighter never draws itself and never plays a sound; it reports
 // what happened as events the main loop turns into sparks and sounds.
+//
+// Two additions over the first version:
+// - Air attacks: jump, then punch or kick in the air. An air attack deals its
+//   normal damage but builds no meter and lunges nowhere, so it is a jump-in
+//   and a spacing tool, not a meter farm. Specials stay grounded.
+// - Combos: consecutive clean hits inside the combo window stack a combo
+//   counter on the attacker; a blocked hit breaks it. The counter is shown
+//   under the attacker's health bar and drives the damage-number colour.
+//   The window only ticks while the fighter is updating, so a combo never
+//   decays away during a round intro or a round-end banner.
 
 import {
   ARENA_LEFT, ARENA_RIGHT, GRAVITY, GROUND_Y, MAX_HEALTH, MAX_METER,
-  SPECIAL_COST, CHIP_DAMAGE,
+  SPECIAL_COST, CHIP_DAMAGE, COMBO_WINDOW_FRAMES, HIT_FLASH_FRAMES,
 } from './config.js';
 
 const BLOCKSTUN_FRAMES = 9;
@@ -37,6 +47,13 @@ export class Fighter {
     this.attackHitDone = false;
     this.stunFrames = 0;
     this.wins = 0;
+    // Consecutive clean hits inside the combo window; 0 means no combo live.
+    this.combo = 0;
+    this.comboTimer = 0;
+    // Frames left of the white hit flash the renderer draws.
+    this.flashFrames = 0;
+    // True for the match winner: the renderer draws the victory pose.
+    this.victory = false;
   }
 
   get width() {
@@ -68,6 +85,10 @@ export class Fighter {
     this.currentAttack = null;
     this.attackKind = null;
     this.attackHitDone = false;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.flashFrames = 0;
+    this.victory = false;
   }
 
   setState(next) {
@@ -86,6 +107,11 @@ export class Fighter {
   update(bindings, input, opponent, events) {
     this.stateTime++;
     this.animTime++;
+    if (this.flashFrames > 0) this.flashFrames--;
+    if (this.comboTimer > 0) {
+      this.comboTimer--;
+      if (this.comboTimer === 0) this.combo = 0;
+    }
 
     if (this.state === 'ko') {
       this.applyPhysics(events);
@@ -155,6 +181,13 @@ export class Fighter {
       if (input.isDown(bindings.left)) this.vx = Math.max(this.vx - 0.2, -this.def.walkSpeed);
       if (input.isDown(bindings.right)) this.vx = Math.min(this.vx + 0.2, this.def.walkSpeed);
       this.setState('jump');
+      // Air attacks: punch or kick while airborne. No special in the air, and
+      // no lunge — the attacker's momentum is whatever the jump gave them.
+      if (input.wasPressed(bindings.punch)) {
+        this.startAttack('punch', events);
+      } else if (input.wasPressed(bindings.kick)) {
+        this.startAttack('kick', events);
+      }
     }
 
     // A free fighter always turns to face the foe.
@@ -168,6 +201,7 @@ export class Fighter {
   idleTick(opponent) {
     this.stateTime++;
     this.animTime++;
+    if (this.flashFrames > 0) this.flashFrames--;
     if (this.state !== 'ko' && this.state !== 'hit' && this.state !== 'blockstun') {
       this.setState('idle');
       this.vx = 0;
@@ -190,7 +224,8 @@ export class Fighter {
     this.attackHitDone = false;
     this.state = 'attack';
     this.stateTime = 0;
-    this.vx = this.facing * (attack.lunge || 0);
+    // A grounded attack lunges forward; an air attack keeps the jump's momentum.
+    this.vx = this.onGround ? this.facing * (attack.lunge || 0) : this.vx * 0.5;
     events.push({ type: 'swing', kind, x: this.x, y: this.y });
   }
 
@@ -207,7 +242,17 @@ export class Fighter {
       blocked ? CHIP_DAMAGE : attack.damage,
       attack.knockback, this.facing, blocked, this.attackKind, events,
     );
-    this.meter = Math.min(MAX_METER, this.meter + (attack.meterGain || 8));
+    if (blocked) {
+      // A blocked hit breaks the attacker's combo.
+      this.combo = 0;
+      this.comboTimer = 0;
+    } else {
+      // A clean hit extends the combo inside the window, or starts one.
+      this.combo = this.comboTimer > 0 ? this.combo + 1 : 1;
+      this.comboTimer = COMBO_WINDOW_FRAMES;
+      // Grounded hits charge the meter; air hits do not.
+      if (this.onGround) this.meter = Math.min(MAX_METER, this.meter + (attack.meterGain || 8));
+    }
     events.push({
       type: blocked ? 'block' : 'hit',
       kind: this.attackKind,
@@ -215,6 +260,11 @@ export class Fighter {
       y: opponent.y - opponent.currentHeight() * 0.6,
       damage: blocked ? CHIP_DAMAGE : attack.damage,
       blocked,
+      combo: this.combo,
+      air: !this.onGround,
+      // Who landed it, so the main loop can colour the damage number with
+      // the attacker's accent and size it for combos and specials.
+      attacker: this.index,
     });
   }
 
@@ -228,6 +278,7 @@ export class Fighter {
       this.state = 'blockstun';
       this.stunFrames = BLOCKSTUN_FRAMES;
       this.stateTime = 0;
+      this.flashFrames = 3;
     } else {
       this.health = Math.max(0, this.health - damage);
       this.meter = Math.min(MAX_METER, this.meter + 5);
@@ -237,6 +288,7 @@ export class Fighter {
       this.state = 'hit';
       this.stunFrames = HITSTUN_FRAMES[kind] || 10;
       this.stateTime = 0;
+      this.flashFrames = HIT_FLASH_FRAMES;
     }
     if (this.health <= 0) {
       this.state = 'ko';

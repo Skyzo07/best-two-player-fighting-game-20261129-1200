@@ -2,12 +2,16 @@
 // Every number the fight runs on lives here, so balance can be changed in one place.
 // One logic step is one frame at 60 frames a second; speeds are pixels per frame.
 //
-// Balance, after the first play-through pass:
+// Balance, after the second play-through pass:
 // - Kira's roundhouse now hits a touch harder (10) and recovers a frame sooner,
 //   so her spacing game pays; Bram's Quake Slam starts up two frames sooner
 //   (12) because at 14 it was jumped on sight every time.
 // - Meter gain is the same for both fighters per move kind, so the special race
 //   is decided by who lands clean hits, not by who picked whom.
+// - Air attacks (jump + punch or kick) deal the same damage as their grounded
+//   versions but build no meter and lunge nowhere, so they are a spacing tool
+//   and a jump-in punish, never a meter farm: the special race still runs on
+//   grounded hits. A blocked hit breaks the attacker's combo.
 
 export const CANVAS_WIDTH = 960;
 export const CANVAS_HEIGHT = 540;
@@ -21,6 +25,13 @@ export const MAX_HEALTH = 100;
 export const MAX_METER = 100;
 export const SPECIAL_COST = 50;
 export const CHIP_DAMAGE = 1;
+// Frames a combo stays alive without another landed hit.
+export const COMBO_WINDOW_FRAMES = 90;
+// Frames of half-speed action after a knockout lands, so the finish reads
+// before the round-end banner comes up.
+export const KO_SLOWMO_FRAMES = 48;
+// Frames a fighter flashes white after taking a clean hit.
+export const HIT_FLASH_FRAMES = 6;
 
 // An attack's shape: reach in pixels from the attacker's centre, damage, and
 // its three phases in frames. Startup is the wind-up you can read, active is

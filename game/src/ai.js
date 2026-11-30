@@ -16,6 +16,14 @@
 // overheads, one who always stands eats sweeps, a jumper gets jabbed out of
 // the sky, and a whiffed swing gets punished on its recovery. Every count is
 // a plain frame counter, so the adaptation is seeded and deterministic too.
+//
+// v5: the CPU zones with the Ember Bolt from range, answers an incoming bolt
+// by blocking or jumping it, and presses a cornered foe — the champion turns
+// the corner into a blender, mixing overheads and sweeps while the foe has
+// nowhere to walk back to.
+
+import { ARENA_LEFT, ARENA_RIGHT } from './config.js';
+import { BOLT_COST } from './projectile.js';
 
 function mulberry32(seed) {
   let s = seed >>> 0;
@@ -83,6 +91,22 @@ export class CpuController {
     // standing), how many jump-ins they have started, how many swings they
     // have thrown. The champion reads these counts and punishes the habit.
     this.opp = { crouchBlocks: 0, standBlocks: 0, jumps: 0, attacks: 0, sweeps: 0, overheads: 0, prevState: 'idle' };
+    // Live fireballs, set by the main loop each step: the CPU answers an
+    // incoming bolt instead of standing in it. Null outside a match.
+    this.projectiles = null;
+  }
+
+  // The foe's bolt that is flying at this fighter, if one is close enough to
+  // matter: a bolt heading toward us from inside 170 pixels. A bolt flying
+  // away, or one still far off, is not our problem yet.
+  incomingBolt(self) {
+    const list = this.projectiles === null ? [] : this.projectiles.list;
+    for (const bolt of list) {
+      if (bolt.owner === self.index) continue;
+      const closing = Math.sign(self.x - bolt.x) === Math.sign(bolt.vx);
+      if (closing && Math.abs(bolt.x - self.x) < 170) return bolt;
+    }
+    return null;
   }
 
   // Count one frame of the foe's behaviour before any decision is made, so
@@ -164,6 +188,22 @@ export class CpuController {
       return { held, pressed };
     }
 
+    // An Ember Bolt is flying at us: block it or jump it, never stand in it.
+    // A jump clears the bolt and closes the distance; a block eats chip and
+    // guard strain but keeps us grounded and ready to punish the throw.
+    const bolt = this.incomingBolt(self);
+    if (bolt !== null) {
+      if (r() < 0.45) {
+        pressed.push(b.jump);
+        held.push(away);
+        return { held, pressed };
+      }
+      const crouch = r() < this.blockCrouchChance();
+      this.plan = { kind: 'block', untilFrame: this.frame + 16, crouch };
+      held.push(crouch ? b.down : away);
+      return { held, pressed };
+    }
+
     // A swing is coming in: read it. A fresh block timed to the swing's
     // first frames is a parry if the hit lands inside the parry window;
     // a later block still stops the damage, at the price of chip.
@@ -214,6 +254,16 @@ export class CpuController {
       return { held, pressed };
     }
 
+    // Zoning: from outside kick range, hurl an Ember Bolt to force a jump
+    // or a block, then walk in behind it. The champion zones most; the
+    // rookie barely knows the bolt exists.
+    const boltChance = this.difficulty === 'champion' ? 0.7
+      : this.difficulty === 'rival' ? 0.5 : 0.2;
+    if (self.meter >= BOLT_COST && dist > self.def.kick.range + 30 && r() < boltChance) {
+      pressed.push(b.punch, b.kick);
+      return { held, pressed };
+    }
+
     // Out of reach: walk in, sometimes as a jump-in from far away.
     if (dist > self.def.kick.range + 10) {
       if (dist > 240 && r() < 0.18) {
@@ -238,9 +288,14 @@ export class CpuController {
     // mid, so the foe cannot just hold one block forever. The champion
     // reads the foe's blocking habit — crouch too much and it chops
     // overhead, stand too much and it sweeps your legs — while the other
-    // difficulties mix it up at random, less often.
+    // difficulties mix it up at random, less often. A cornered foe gets the
+    // blender: the champion mixes up far more often while the foe has
+    // nowhere to walk back to.
+    const cornered = opponent.x < ARENA_LEFT + 90 || opponent.x > ARENA_RIGHT - 90;
     const crouchBias = this.opp.crouchBlocks - this.opp.standBlocks;
-    const mixChance = this.difficulty === 'champion' ? 0.5 : this.difficulty === 'rival' ? 0.12 : 0.05;
+    const mixChance = this.difficulty === 'champion'
+      ? (cornered ? 0.7 : 0.5)
+      : this.difficulty === 'rival' ? 0.12 : 0.05;
     if (dist <= self.def.kick.range + 20 && r() < mixChance) {
       let overhead;
       if (this.difficulty === 'champion' && crouchBias >= 4) overhead = true;
@@ -252,10 +307,13 @@ export class CpuController {
     }
 
     // In range: attack, weighted by distance — the jab up close, the long
-    // kick at its tip — or hold a block and wait for a mistake.
+    // kick at its tip — or hold a block and wait for a mistake. A champion
+    // with a cornered foe presses the attack instead of waiting: the corner
+    // is where rounds are won.
     const roll = r();
+    const cornerPress = this.difficulty === 'champion' && cornered ? 0.25 : 0;
     if (dist <= self.def.punch.range) {
-      if (roll < 0.42 * this.aggression + 0.1) pressed.push(b.punch);
+      if (roll < 0.42 * this.aggression + 0.1 + cornerPress) pressed.push(b.punch);
       else if (roll < 0.8) pressed.push(b.kick);
       else if (roll < 0.9) {
         const crouch = r() < this.blockCrouchChance();

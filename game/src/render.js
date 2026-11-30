@@ -15,6 +15,10 @@
 // screen, drawn again large over the dimmed stage.
 
 // A fixed skyline so the stage looks the same on every machine.
+import { surgeActive } from './comeback.js';
+import { GUARD_MAX } from './config.js';
+import { guardBarColor } from './guard.js';
+
 function skylineBuildings(seed, count, minW, maxW, minH, maxH) {
   const out = [];
   let s = seed;
@@ -343,6 +347,18 @@ export function drawFighter(ctx, fighter) {
   ctx.ellipse(0, 2, 34, 7, 0, 0, Math.PI * 2);
   ctx.fill();
 
+  // Ember Surge aura: a fighter down to their last 30 health burns with a
+  // pulsing ember glow, so the comeback reads before the damage does.
+  if (surgeActive(fighter) && fighter.state !== 'ko') {
+    const pulse = 0.3 + 0.18 * Math.sin(fighter.animTime * 0.35);
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = c.accent;
+    ctx.beginPath();
+    ctx.ellipse(2, -58, 36, 58, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
   if (fighter.state === 'ko') {
     // Lying flat, head to the right, limbs sprawled.
     limb(ctx, -34, -8, -52, -22, 9, c.pants);
@@ -438,7 +454,7 @@ export function drawFighter(ctx, fighter) {
     ctx.beginPath();
     ctx.arc(reach, chestY + 10, 7, 0, Math.PI * 2);
     ctx.fill();
-  } else if (fighter.state === 'attack' && (fighter.attackKind === 'punch' || fighter.attackKind === 'special')) {
+  } else if (fighter.state === 'attack' && (fighter.attackKind === 'punch' || fighter.attackKind === 'special' || fighter.attackKind === 'bolt')) {
     const reach = 16 + fighter.currentAttack.range * 0.55 * ext;
     limb(ctx, 4, chestY - 6, reach, chestY - 10, 9, c.skin);
     ctx.fillStyle = c.skin;
@@ -579,6 +595,11 @@ export function drawHud(ctx, match, fighters) {
   // Health bars.
   healthBar(ctx, 24, 40, 400, false, a, '#ff7a4d');
   healthBar(ctx, 536, 40, 400, true, b, '#4dd8ff');
+  // Guard gauges, thin bars under the health bars: they fill as blocked
+  // hits strain the guard, and a full gauge shatters it — so the pressure
+  // the attacker is building reads at a glance.
+  drawGuardBar(ctx, 24, 66, 400, false, a);
+  drawGuardBar(ctx, 536, 66, 400, true, b);
   // Timer.
   ctx.fillStyle = '#1a1430';
   ctx.beginPath();
@@ -618,11 +639,37 @@ export function drawHud(ctx, match, fighters) {
   // shows its count in the attacker's accent colour.
   drawCombo(ctx, 24, a, false);
   drawCombo(ctx, 936, b, true);
+  // Ember Surge tags: a fighter under 30 HP burns, and the tag says so.
+  drawSurgeTag(ctx, 24, a, false);
+  drawSurgeTag(ctx, 936, b, true);
   // Fight hint.
   ctx.font = '13px "Trebuchet MS", Verdana, sans-serif';
   ctx.fillStyle = 'rgba(244, 234, 216, 0.65)';
   ctx.textAlign = 'center';
   ctx.fillText('P1: A/D move · W jump · S block · F jab · G kick · H special      P2: ←/→ move · ↑ jump · ↓ block · K punch · L kick · ; special', 480, 528);
+}
+
+function drawGuardBar(ctx, x, y, w, mirror, fighter) {
+  const fillW = (w * fighter.guard.value) / GUARD_MAX;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+  ctx.fillRect(x - 2, y - 2, w + 4, 8);
+  ctx.fillStyle = guardBarColor(fighter.guard.value);
+  if (mirror) ctx.fillRect(x + w - fillW, y, fillW, 4);
+  else ctx.fillRect(x, y, fillW, 4);
+  ctx.font = 'bold 9px "Trebuchet MS", Verdana, sans-serif';
+  ctx.fillStyle = 'rgba(244, 234, 216, 0.6)';
+  ctx.textAlign = mirror ? 'right' : 'left';
+  ctx.fillText('GUARD', mirror ? x + w : x, y + 16);
+  ctx.textAlign = 'center';
+}
+
+function drawSurgeTag(ctx, x, fighter, mirror) {
+  if (!surgeActive(fighter)) return;
+  ctx.font = 'bold 15px "Trebuchet MS", Verdana, sans-serif';
+  ctx.fillStyle = fighter.def.colors.accent;
+  ctx.textAlign = mirror ? 'right' : 'left';
+  ctx.fillText('EMBER SURGE!', x, 142);
+  ctx.textAlign = 'center';
 }
 
 function drawCombo(ctx, x, fighter, mirror) {
@@ -649,6 +696,34 @@ function drawMeter(ctx, x, y, w, mirror, fighter) {
     ctx.fillStyle = '#ffe9a8';
     ctx.textAlign = 'center';
     ctx.fillText('SPECIAL READY', x + w / 2, y + 20);
+  }
+}
+
+// Live fireballs: a glowing ember orb with a fading trail, drawn above the
+// fighters so a bolt crossing the rooftop reads at a glance.
+export function drawProjectiles(ctx, list) {
+  for (const bolt of list) {
+    const dir = Math.sign(bolt.vx) || 1;
+    for (let i = 1; i <= 4; i++) {
+      ctx.globalAlpha = 0.35 - i * 0.07;
+      ctx.fillStyle = bolt.color;
+      ctx.beginPath();
+      ctx.arc(bolt.x - dir * i * 9, bolt.y, 9 - i, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    const glow = ctx.createRadialGradient(bolt.x, bolt.y, 2, bolt.x, bolt.y, 22);
+    glow.addColorStop(0, '#fff2c8');
+    glow.addColorStop(0.45, bolt.color);
+    glow.addColorStop(1, 'rgba(255, 90, 60, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(bolt.x, bolt.y, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(bolt.x, bolt.y, 6, 0, Math.PI * 2);
+    ctx.fill();
   }
 }
 
@@ -691,6 +766,18 @@ export function drawTitle(ctx, timeMs, fighters) {
   ctx.font = '16px "Trebuchet MS", Verdana, sans-serif';
   ctx.fillStyle = '#d8cde8';
   ctx.fillText('Two fighters. One rooftop. Best of 3 rounds, 60 seconds a round.', 480, 188);
+  // Embers rising over the title: the rooftop is already burning before the
+  // first round starts.
+  for (let i = 0; i < 22; i++) {
+    const ex = (i * 53 + 40) % 960;
+    const ey = 540 - ((t * 26 + i * 71) % 540);
+    ctx.globalAlpha = 0.35 + 0.3 * Math.sin(t * 2 + i);
+    ctx.fillStyle = i % 3 === 0 ? '#ffb347' : '#ff7a4d';
+    ctx.beginPath();
+    ctx.arc(ex, ey, 2 + (i % 3), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
   // Fighter cards.
   drawTitleCard(ctx, 250, 300, fighters[0], '#ff7a4d');
   drawTitleCard(ctx, 710, 300, fighters[1], '#4dd8ff');
@@ -698,6 +785,9 @@ export function drawTitle(ctx, timeMs, fighters) {
   ctx.fillStyle = '#f4ead8';
   ctx.fillText('P1 KIRA: A/D move · W jump · S block · F jab · G kick · H special', 480, 420);
   ctx.fillText('P2 BRAM: ←/→ move · ↑ jump · ↓ block · K punch · L kick · ; special', 480, 444);
+  ctx.font = 'bold 14px "Trebuchet MS", Verdana, sans-serif';
+  ctx.fillStyle = '#ffe9a8';
+  ctx.fillText('NEW — F+G hurls an EMBER BOLT (25 meter) · blocking strains your GUARD, break it and you reel · under 30 HP you burn with EMBER SURGE', 480, 398);
   // How to start: Enter for two players on one keyboard, 1 or 2 to fight the
   // CPU instead — rival reads your swings, rookie gives you room to learn,
   // champion studies how you block and punishes the habit.

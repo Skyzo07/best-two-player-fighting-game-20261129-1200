@@ -62,6 +62,9 @@ export const PARRY_METER_GAIN = 15;
 // A clean hit that lands while the foe is mid-attack is a counter: it deals
 // this multiple of its damage, so reading a swing and punishing it pays.
 export const COUNTER_DAMAGE_MULTIPLIER = 1.5;
+// The guard gauge: how much blocked pressure a fighter can take before the
+// guard shatters (see guard.js). A broken guard is a full punish window.
+export const GUARD_MAX = 100;
 
 // An attack's shape: reach in pixels from the attacker's centre, damage, and
 // its three phases in frames. Startup is the wind-up you can read, active is
@@ -92,6 +95,10 @@ export const FIGHTER_DEFS = [
     // stop it. Crouch + kick: a low sweep that knocks the foe down.
     overhead: makeAttack('Ember Chop', 70, 9, 13, 3, 15, 5, 2, 10, 'high'),
     sweep: makeAttack('Ember Sweep', 88, 7, 9, 3, 16, 6, 3, 10, 'low'),
+    // Punch + kick together hurls the Ember Bolt: the cast itself is a short
+    // wind-up with no melee reach (range is the fireball's flight), and the
+    // damage lives on the bolt in projectile.js, not on this swing.
+    bolt: makeAttack('Ember Bolt', 40, 0, 8, 2, 14, 0, 0, 0),
   },
   {
     id: 'bram',
@@ -110,5 +117,9 @@ export const FIGHTER_DEFS = [
     special: makeAttack('Quake Slam', 110, 18, 12, 6, 22, 12, 6, 0),
     overhead: makeAttack('Quake Chop', 74, 12, 15, 3, 18, 6, 2, 10, 'high'),
     sweep: makeAttack('Quake Sweep', 84, 9, 11, 3, 18, 7, 2, 10, 'low'),
+    // Punch + kick together hurls the Ember Bolt: the cast itself is a short
+    // wind-up with no melee reach (range is the fireball's flight), and the
+    // damage lives on the bolt in projectile.js, not on this swing.
+    bolt: makeAttack('Ember Bolt', 40, 0, 8, 2, 14, 0, 0, 0),
   },
 ];

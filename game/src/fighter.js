@@ -35,6 +35,9 @@ import {
   PARRY_WINDOW_FRAMES, PARRY_STUN_FRAMES, PARRY_METER_GAIN,
   COUNTER_DAMAGE_MULTIPLIER,
 } from './config.js';
+import { Guard, GUARD_BREAK_STUN_FRAMES } from './guard.js';
+import { surgeActive, surgeDamage, surgeMeterGain, specialCostFor } from './comeback.js';
+import { BOLT_COST } from './projectile.js';
 
 const BLOCKSTUN_FRAMES = 9;
 const HITSTUN_FRAMES = { punch: 10, kick: 14, special: 20, sweep: 24, overhead: 16 };
@@ -69,6 +72,11 @@ export class Fighter {
     this.flashFrames = 0;
     // True for the match winner: the renderer draws the victory pose.
     this.victory = false;
+    // The guard gauge: blocked hits strain it, a full gauge shatters it.
+    this.guard = new Guard();
+    // Set by startBolt and consumed by the main loop, which fires the bolt
+    // through the ProjectileManager once both fighters have moved.
+    this.pendingBolt = false;
   }
 
   get width() {
@@ -106,6 +114,8 @@ export class Fighter {
     this.comboTimer = 0;
     this.flashFrames = 0;
     this.victory = false;
+    this.guard.reset();
+    this.pendingBolt = false;
   }
 
   setState(next) {
@@ -129,6 +139,9 @@ export class Fighter {
       this.comboTimer--;
       if (this.comboTimer === 0) this.combo = 0;
     }
+    // The guard gauge drains back whenever the fighter is not holding a
+    // block, so stepping away from pressure resets it.
+    this.guard.tick(this.state === 'block');
 
     if (this.state === 'ko') {
       this.applyPhysics(events);
@@ -145,7 +158,16 @@ export class Fighter {
       const attack = this.currentAttack;
       const firstActive = attack.startup + 1;
       const lastActive = attack.startup + attack.active;
-      if (this.stateTime >= firstActive && this.stateTime <= lastActive && !this.attackHitDone) {
+      if (this.attackKind === 'bolt') {
+        // The cast has no melee hit: the fireball leaves the hand on the
+        // first active frame, and the main loop fires it through the
+        // ProjectileManager.
+        if (this.stateTime === firstActive && !this.attackHitDone) {
+          this.attackHitDone = true;
+          this.pendingBolt = true;
+          events.push({ type: 'boltCast', x: this.x + this.facing * 30, y: this.y - 72 });
+        }
+      } else if (this.stateTime >= firstActive && this.stateTime <= lastActive && !this.attackHitDone) {
         this.tryHit(opponent, attack, events);
       }
       if (this.stateTime >= attack.startup + attack.active + attack.recovery) {
@@ -186,6 +208,11 @@ export class Fighter {
         this.setState('jump');
         events.push({ type: 'dust', x: this.x, y: GROUND_Y });
         events.push({ type: 'jump', x: this.x, y: this.y });
+      } else if (input.wasPressed(bindings.punch) && input.wasPressed(bindings.kick)) {
+        // Punch + kick together, on the ground: hurl an Ember Bolt. The
+        // two-button press is checked before either button alone, so the
+        // bolt never comes out as a jab by accident.
+        this.startBolt(events);
       } else if (input.wasPressed(bindings.punch)) {
         // Crouch + punch is the overhead chop; standing it is the jab.
         this.startAttack(holdingDown ? 'overhead' : 'punch', events);
@@ -232,11 +259,13 @@ export class Fighter {
   startAttack(kind, events) {
     const attack = this.def[kind];
     if (kind === 'special') {
-      if (this.meter < SPECIAL_COST) {
+      // A surging fighter's special costs less (see comeback.js), so the
+      // comeback has its finisher in reach sooner.
+      if (this.meter < specialCostFor(this)) {
         events.push({ type: 'deny', x: this.x, y: this.y - 110 });
         return;
       }
-      this.meter -= SPECIAL_COST;
+      this.meter -= specialCostFor(this);
     }
     this.currentAttack = attack;
     this.attackKind = kind;
@@ -246,6 +275,24 @@ export class Fighter {
     // A grounded attack lunges forward; an air attack keeps the jump's momentum.
     this.vx = this.onGround ? this.facing * (attack.lunge || 0) : this.vx * 0.5;
     events.push({ type: 'swing', kind, x: this.x, y: this.y });
+  }
+
+  // Punch + kick together: the Ember Bolt cast. It spends meter up front and
+  // runs as an attack whose active frame hands the fireball to the main loop
+  // through pendingBolt; the bolt itself lives in projectile.js.
+  startBolt(events) {
+    if (this.meter < BOLT_COST) {
+      events.push({ type: 'deny', x: this.x, y: this.y - 110 });
+      return;
+    }
+    this.meter -= BOLT_COST;
+    this.currentAttack = this.def.bolt;
+    this.attackKind = 'bolt';
+    this.attackHitDone = false;
+    this.state = 'attack';
+    this.stateTime = 0;
+    this.vx = 0;
+    events.push({ type: 'swing', kind: 'bolt', x: this.x, y: this.y });
   }
 
   tryHit(opponent, attack, events) {
@@ -289,12 +336,13 @@ export class Fighter {
       return;
     }
     // A clean hit on a foe mid-attack is a counter: it deals 1.5x damage.
+    // A surging fighter (under 30 HP) hits a quarter harder on top of that,
+    // so a comeback counter can turn the whole round.
     const counter = !blocked && opponent.state === 'attack';
-    const damage = blocked
-      ? CHIP_DAMAGE
-      : counter
-        ? Math.max(1, Math.round(attack.damage * COUNTER_DAMAGE_MULTIPLIER))
-        : attack.damage;
+    const baseDamage = counter
+      ? Math.max(1, Math.round(attack.damage * COUNTER_DAMAGE_MULTIPLIER))
+      : attack.damage;
+    const damage = blocked ? CHIP_DAMAGE : surgeDamage(baseDamage, this);
     opponent.takeHit(
       damage,
       attack.knockback, this.facing, blocked, this.attackKind, events,
@@ -307,8 +355,9 @@ export class Fighter {
       // A clean hit extends the combo inside the window, or starts one.
       this.combo = this.comboTimer > 0 ? this.combo + 1 : 1;
       this.comboTimer = COMBO_WINDOW_FRAMES;
-      // Grounded hits charge the meter; air hits do not.
-      if (this.onGround) this.meter = Math.min(MAX_METER, this.meter + (attack.meterGain || 8));
+      // Grounded hits charge the meter; air hits do not. A surging fighter
+      // builds meter twice as fast, so the comeback snowballs.
+      if (this.onGround) this.meter = Math.min(MAX_METER, this.meter + surgeMeterGain(attack.meterGain || 8, this));
     }
     events.push({
       type: blocked ? 'block' : 'hit',
@@ -345,13 +394,21 @@ export class Fighter {
       this.health = Math.max(1, this.health - damage);
       this.meter = Math.min(MAX_METER, this.meter + 3);
       this.vx = direction * 1.5;
-      this.state = 'blockstun';
-      this.stunFrames = BLOCKSTUN_FRAMES;
       this.stateTime = 0;
       this.flashFrames = 3;
+      // The blocked hit strains the guard: a full gauge shatters it, and
+      // the defender reels for a long punish window instead of blockstun.
+      if (this.guard.absorb(kind)) {
+        this.state = 'hit';
+        this.stunFrames = GUARD_BREAK_STUN_FRAMES;
+        events.push({ type: 'guardbreak', x: this.x, y: this.y - 70 });
+      } else {
+        this.state = 'blockstun';
+        this.stunFrames = BLOCKSTUN_FRAMES;
+      }
     } else {
       this.health = Math.max(0, this.health - damage);
-      this.meter = Math.min(MAX_METER, this.meter + 5);
+      this.meter = Math.min(MAX_METER, this.meter + surgeMeterGain(5, this));
       this.vx = direction * knockback;
       // A sweep that lands clean knocks the foe down: a small pop-up and a
       // long stun, so the sweep is a knockdown tool, not just another kick.

@@ -103,6 +103,12 @@ export class Effects {
     this.addCombatLabel(x, y, 'COUNTER!', color, 24);
   }
 
+  // A guard break is the loudest label in the game: red, biggest, so the
+  // moment a guard shatters the whole rooftop sees it.
+  addGuardBreakLabel(x, y) {
+    this.addCombatLabel(x, y, 'GUARD BREAK!', '#ff5a3c', 28);
+  }
+
   // The knockout burst: a ring plus a spray of sparks in the loser's colours,
   // a white flash over the stage and the biggest shake in the game.
   addKOBlast(x, y, color) {

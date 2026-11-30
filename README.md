@@ -27,6 +27,7 @@ loaded from outside `game/`.
 | Long kick | G | L |
 | Overhead (crouch + punch) | S + F | ↓ + K |
 | Sweep (crouch + kick, knocks down) | S + G | ↓ + L |
+| Ember Bolt fireball (punch + kick, 25 meter) | F + G | K + L |
 | Special | H | ; |
 
 Landing hits charges your meter; at half a meter your special fires
@@ -40,7 +41,16 @@ mid-attack is a **counter** for 1.5× damage. Crouch + punch is an
 kick is a **sweep** (it beats a standing block — block it crouching, and it
 knocks you down with a pop-up), so every block is a read: the attacker must
 guess which way you will block, and you must guess which way they will
-attack. Hits freeze the action for a few frames, throw sparks and a floating
+attack. Press punch + kick together with 25 meter to hurl an **Ember Bolt**,
+a fireball that crosses the rooftop — zone from range, force a jump or a
+block, then walk in behind it; it is blocked and parried like any hit, and a
+clean bolt counts toward your combo. Blocking strains your **guard gauge**,
+shown under your health bar: heavy blocked hits fill it, and a full gauge
+**shatters** — you reel for 45 frames while your foe punishes you — so
+turtling forever loses; the gauge drains back when you stop blocking. And a
+fighter down to their last 30 health burns with **Ember Surge**: +25%
+damage, double meter gain, and a cheaper special, so no round is over while
+the loser can still swing. Hits freeze the action for a few frames, throw sparks and a floating
 damage number, and shake the screen; a knockout lands in slow motion with a
 white flash, and the rooftop crowd jumps and cheers. Clean hits inside a
 short window chain into a combo, shown under your health bar — a blocked hit
@@ -48,12 +58,14 @@ breaks it. Jump, then punch or kick in the air for a jump-in attack (it deals
 normal damage but builds no meter). P pauses, M mutes, R starts a rematch.
 
 No second player around? Press **1** on the title screen to fight the CPU
-on rival difficulty — it spaces with its long kick, blocks and parries swings
-it reads, fires its special when charged, and backs off when hurt — or **2**
+on rival difficulty — it spaces with its long kick, zones with Ember Bolts,
+blocks and parries swings it reads, answers an incoming fireball by blocking
+or jumping it, fires its special when charged, and backs off when hurt — or **2**
 for a rookie CPU that gives you room to learn the reads. Press **3** for the
 **champion** CPU: it studies how you block and punishes the habit — crouch
 too much and it chops overhead, stand too much and it sweeps your legs — it
-jabs jump-ins out of the sky and punishes whiffed swings on their recovery.
+jabs jump-ins out of the sky, punishes whiffed swings on their recovery, and
+presses a cornered foe into a high/low blender with nowhere to walk back to.
 A rematch keeps the mode you started with. When the match is won, confetti
 falls over the winner.
 
@@ -62,9 +74,12 @@ falls over the winner.
 - `game/index.html` — the page: canvas, controls table, no external references.
 - `game/src/config.js` — all tuning: arena, timing, both fighters and their moves, including the sweep and overhead of each.
 - `game/src/input.js` — keyboard state, one press per attack, per-player bindings.
-- `game/src/fighter.js` — the fighter state machine: movement, jumps, blocks, attacks, damage, air attacks, combos, parries, counter hits, and the high/low mixups (sweep knockdowns, overheads).
-- `game/src/ai.js` — the CPU opponent: seeded rival/rookie controllers that space, block, parry, jump in and fire specials, plus the adaptive champion that reads how its foe blocks, anti-airs jump-ins and punishes whiffs — and every controller now picks a block stance (crouch or stand) from what mixups its foe has thrown, plus the CpuInput adapter.
-- `game/src/effects.js` — hit sparks, dust, shockwave rings, screen shake, floating damage numbers, PARRY! / COUNTER! labels, the knockout flash, and match-win confetti.
+- `game/src/fighter.js` — the fighter state machine: movement, jumps, blocks, attacks, damage, air attacks, combos, parries, counter hits, the high/low mixups (sweep knockdowns, overheads), the Ember Bolt cast, and the guard gauge.
+- `game/src/guard.js` — the guard gauge: blocked hits strain it, a full gauge shatters it into a 45-frame punish window, and it drains back off block.
+- `game/src/comeback.js` — Ember Surge: under 30 HP a fighter deals +25% damage, builds meter twice as fast, and pays less for the special.
+- `game/src/projectile.js` — the Ember Bolt: fireballs that fly the rooftop and resolve through the defender's own hit handling — chip, guard strain, parry, combo, knockout.
+- `game/src/ai.js` — the CPU opponent: seeded rival/rookie controllers that space, block, parry, jump in and fire specials, plus the adaptive champion that reads how its foe blocks, anti-airs jump-ins and punishes whiffs — and every controller now picks a block stance (crouch or stand) from what mixups its foe has thrown, plus the CpuInput adapter. v5: the CPU zones with Ember Bolts, answers incoming bolts by blocking or jumping them, and the champion presses a cornered foe.
+- `game/src/effects.js` — hit sparks, dust, shockwave rings, screen shake, floating damage numbers, PARRY! / COUNTER! / GUARD BREAK! labels, the knockout flash, and match-win confetti.
 - `game/src/audio.js` — synthesized sounds and a bass-line loop, no audio files.
 - `game/src/render.js` — the rooftop stage and its cheering crowd, both fighters, the HUD and the screens.
 - `game/src/match.js` — round flow: intro, fight, round end, match end.
@@ -72,7 +87,7 @@ falls over the winner.
 - `main.ts` — the entry program: copies `game/` and `screenshots/` to
   `/output` (or `$MAKEFUN_OUTPUT_DIR`) and writes `dossier.json` with
   `buildDossier` from `vendor/makefun-game.ts`.
-- `screenshots/` — 3 renders of the game running in a browser; the first by
+- `screenshots/` — 4 renders of the game running in a browser; the first by
   name is the cover.
 
 ## Balance
@@ -89,16 +104,18 @@ off — but a block at any point breaks the chain, so the defender always has
 an answer.
 
 Measured headlessly (10 full CPU-vs-CPU matches, seeded, rival difficulty):
-every match completes (10/10, 28 KOs, 0 timeouts), with 22.3 parries and
-19.2 counter hits a match on average — the reads land in real play, not just
-in the design doc — and the high/low game is live: 4.1 sweep hits and 3.1
-overhead hits a match, with 1.2 sweeps and 3.1 overheads stopped by the
-right block, so blocking is a guess that is sometimes won and sometimes
-lost. The match-up splits 6–4 to Kira with total damage 232 to 190, close
-enough that either fighter wins a given match. The rival CPU beats a
-button-masher 10/10, and the champion CPU beats the rival CPU 10/10 (total
-damage 197 to 68), so the adaptation is a real step up, not a label. The
-headless suite lives beside the entry, not in it.
+every match completes (10/10, 29 KOs, 0 timeouts), with 63.4 hits, 23.4
+parries and 19.3 counter hits a match on average — the reads land in real
+play, not just in the design doc — and the high/low game is live: 3.7 sweep
+hits and 2.8 overhead hits a match, with 1.2 sweeps and 2.0 overheads stopped
+by the right block, so blocking is a guess that is sometimes won and sometimes
+lost. The v5 systems show up in the same matches: 2.8 Ember Bolts thrown a
+match (1.9 landing clean) and 1.3 guard breaks, so zoning and guard pressure
+are real threats, not decoration. The match-up splits 7–3 to Kira with total
+damage 262 to 207. The rival CPU beats a button-masher 10/10, and the
+champion CPU beats the rival CPU 10/10 (total damage 202 to 81, 21 KOs), so
+the adaptation is a real step up, not a label. The headless suite lives
+beside the entry, not in it.
 
 Two balance traps found and fixed while measuring v4, so they are worth
 recording: a first whiff-punish fired while the foe was still in recovery,

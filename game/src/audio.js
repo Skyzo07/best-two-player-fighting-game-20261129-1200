@@ -113,6 +113,20 @@ export class SoundBank {
     this.noise(0.06, 0.2, 5200);
   }
 
+  // The fireball's whoosh: a rising sweep with a crackle underneath.
+  bolt() {
+    this.tone(320, 920, 0.16, 'sawtooth', 0.18);
+    this.noise(0.14, 0.3, 2600);
+  }
+
+  // The guard shattering: a low crunch and a falling tone, heavier than a
+  // block and uglier than a parry — the sound of a defence giving way.
+  guardBreak() {
+    this.noise(0.18, 0.6, 800);
+    this.tone(420, 90, 0.35, 'sawtooth', 0.4);
+    this.tone(180, 60, 0.3, 'square', 0.25);
+  }
+
   swing() {
     this.noise(0.07, 0.16, 1800);
   }

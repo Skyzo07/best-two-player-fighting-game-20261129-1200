@@ -20,7 +20,8 @@ import { Effects } from './effects.js';
 import { SoundBank } from './audio.js';
 import { Match } from './match.js';
 import { CpuController, CpuInput } from './ai.js';
-import { drawStage, drawFighter, drawHud, drawTitle, drawBannerText, drawPause, drawMatchEnd } from './render.js';
+import { ProjectileManager } from './projectile.js';
+import { drawStage, drawFighter, drawHud, drawTitle, drawBannerText, drawPause, drawMatchEnd, drawProjectiles } from './render.js';
 
 const STEP_MS = 1000 / 60;
 const HITSTOP_FRAMES = { punch: 4, kick: 6, special: 9, sweep: 7, overhead: 7 };
@@ -30,6 +31,7 @@ const ctx = canvas.getContext('2d');
 const input = new InputManager();
 const sounds = new SoundBank();
 const effects = new Effects();
+const projectiles = new ProjectileManager();
 const fighters = [
   new Fighter(FIGHTER_DEFS[0], 300, 1, 0),
   new Fighter(FIGHTER_DEFS[1], 660, -1, 1),
@@ -47,7 +49,7 @@ const stats = { parries: 0, counters: 0, blocks: 0 };
 // to full, a big combo or a special lifts it, and it falls back slowly.
 let crowdExcitement = 0.12;
 window.__emberClash = {
-  match, fighters, input, effects, stats,
+  match, fighters, input, effects, stats, projectiles,
   get cpuMode() { return cpuMode; },
 };
 
@@ -71,6 +73,7 @@ function startMatch(difficulty = null) {
   stats.counters = 0;
   stats.blocks = 0;
   crowdExcitement = 0.12;
+  projectiles.reset();
   match.startMatch();
   sounds.startMusic();
 }
@@ -135,6 +138,29 @@ function consumeEvents(events) {
       effects.addParryLabel(event.x, event.y - 52);
       crowdExcitement = 1;
       hitstop = Math.max(hitstop, 6);
+    } else if (event.type === 'boltParry') {
+      // A parried fireball bursts on the shield: the defender banks meter
+      // for reading it, and the rooftop sees the gold ring, but the far-away
+      // thrower is not stunned — only the bolt dies.
+      stats.parries++;
+      sounds.parry();
+      effects.addRing(event.x, event.y, '#ffd94d');
+      effects.addParryLabel(event.x, event.y - 52);
+      crowdExcitement = Math.max(crowdExcitement, 0.8);
+      hitstop = Math.max(hitstop, 4);
+    } else if (event.type === 'guardbreak') {
+      // The guard shattered: the defender reels, the crowd roars, and the
+      // attacker has a free punish window. The biggest single hitstop
+      // outside a knockout, so the break reads.
+      sounds.guardBreak();
+      effects.addGuardBreakLabel(event.x, event.y - 52);
+      effects.addRing(event.x, event.y, '#ff5a3c');
+      crowdExcitement = 1;
+      hitstop = Math.max(hitstop, 8);
+    } else if (event.type === 'boltCast') {
+      // The fireball leaves the hand with a whoosh and a ring of embers.
+      sounds.bolt();
+      effects.addRing(event.x, event.y, '#ffb347');
     } else if (event.type === 'block') {
       stats.blocks++;
       sounds.block();
@@ -188,11 +214,23 @@ function stepFrame() {
   if (match.state === 'fight') {
     // Player 2 is the CPU in a CPU match: it decides this step's keys.
     if (cpuController !== null) {
+      // The CPU sees the live fireballs, so it can block or jump a bolt
+      // flying at it instead of standing in it.
+      cpuController.projectiles = projectiles;
       cpuInput.setStep(cpuController.decide(fighters[1], fighters[0], match));
     }
     fighters[0].update(PLAYER_BINDINGS[0], input, fighters[1], events);
     fighters[1].update(PLAYER_BINDINGS[1], cpuController !== null ? cpuInput : input, fighters[0], events);
     separate(fighters[0], fighters[1]);
+    // A cast finished this step: hand the fireball to the manager, then
+    // fly every live bolt and resolve its hits through the fighters.
+    for (const fighter of fighters) {
+      if (fighter.pendingBolt) {
+        projectiles.fire(fighter);
+        fighter.pendingBolt = false;
+      }
+    }
+    projectiles.update(fighters, events);
     cpuInput.endStep();
   } else if (match.state !== 'title') {
     fighters[0].idleTick(fighters[1]);
@@ -239,6 +277,7 @@ function render(now) {
   if (match.state !== 'title') {
     drawFighter(ctx, fighters[1]);
     drawFighter(ctx, fighters[0]);
+    drawProjectiles(ctx, projectiles.list);
     effects.draw(ctx);
     drawHud(ctx, match, fighters);
     // The knockout flash whites the stage for a beat.

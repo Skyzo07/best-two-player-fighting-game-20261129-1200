@@ -112,7 +112,7 @@ by the right block, so blocking is a guess that is sometimes won and sometimes
 lost. The v5 systems show up in the same matches: 2.8 Ember Bolts thrown a
 match (1.9 landing clean) and 1.3 guard breaks, so zoning and guard pressure
 are real threats, not decoration. The match-up splits 7–3 to Kira with total
-damage 262 to 207. The rival CPU beats a button-masher 10/10, and the
+damage 262 to 207. The rival CPU beats a button-masher 9/10, and the
 champion CPU beats the rival CPU 10/10 (total damage 202 to 81, 21 KOs), so
 the adaptation is a real step up, not a label. The headless suite lives
 beside the entry, not in it.

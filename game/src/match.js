@@ -1,7 +1,9 @@
 // Ember Clash — the match.
 // Owns the round flow: title, round intro, the fight itself, the round end
 // and the match end. It never moves a fighter; it only decides when rounds
-// start and end, who won them, and what the banner should say.
+// start and end, who won them, and what the banner should say. It also holds
+// the match mode ('versus', 'cpu-rival', 'cpu-rookie'), set by the main loop
+// when a match starts, so the HUD can say how the match is being played.
 //
 // The deciding round is announced as FINAL ROUND, not ROUND 3, so the stakes
 // read at a glance; when the match is won, the winner's `victory` flag is set
@@ -26,6 +28,9 @@ export class Match {
     this.roundWinner = -1;
     this.roundEndReason = '';
     this.draws = 0;
+    // How the match is played: 'versus' for two humans on one keyboard,
+    // 'cpu-rival' or 'cpu-rookie' when Player 2 is the CPU. The HUD reads it.
+    this.mode = 'versus';
   }
 
   startMatch() {

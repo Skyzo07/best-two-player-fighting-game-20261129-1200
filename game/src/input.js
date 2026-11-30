@@ -1,6 +1,8 @@
 // Ember Clash — keyboard input.
 // Tracks which keys are held and which were pressed on this frame, so attacks
 // and jumps fire once per press instead of repeating while the key is held.
+// Digit1 and Digit2 are menu keys too: on the title screen they start a
+// match against the CPU (rival or rookie) instead of a two-player match.
 
 export const PLAYER_BINDINGS = [
   {
@@ -13,7 +15,7 @@ export const PLAYER_BINDINGS = [
   },
 ];
 
-export const MENU_KEYS = new Set(['Enter', 'Space', 'KeyR', 'KeyP', 'KeyM']);
+export const MENU_KEYS = new Set(['Enter', 'Space', 'KeyR', 'KeyP', 'KeyM', 'Digit1', 'Digit2']);
 
 const GAME_CODES = new Set([
   ...Object.values(PLAYER_BINDINGS[0]),

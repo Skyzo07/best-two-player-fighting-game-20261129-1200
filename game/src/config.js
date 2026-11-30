@@ -2,16 +2,27 @@
 // Every number the fight runs on lives here, so balance can be changed in one place.
 // One logic step is one frame at 60 frames a second; speeds are pixels per frame.
 //
-// Balance, after the second play-through pass:
+// Balance, after the third play-through pass:
 // - Kira's roundhouse now hits a touch harder (10) and recovers a frame sooner,
 //   so her spacing game pays; Bram's Quake Slam starts up two frames sooner
 //   (12) because at 14 it was jumped on sight every time.
 // - Meter gain is the same for both fighters per move kind, so the special race
 //   is decided by who lands clean hits, not by who picked whom.
+// - Bram's haymaker and stomp kick start up sooner (5 and 10, from 7 and 11)
+//   and he walks a touch faster (2.9): headless CPU-vs-CPU matches had Kira
+//   winning 10 of 10, because her faster startups stuffed Bram's swings into
+//   counter hits before they ever came out. He still hits harder per swing —
+//   he just gets to swing now. After the change the same 10 seeded matches
+//   split 6–4 to Kira, with total damage 195 to 167: still Kira's game up
+//   close, but Bram wins his share.
 // - Air attacks (jump + punch or kick) deal the same damage as their grounded
 //   versions but build no meter and lunge nowhere, so they are a spacing tool
 //   and a jump-in punish, never a meter farm: the special race still runs on
 //   grounded hits. A blocked hit breaks the attacker's combo.
+// - A parry (block started within 8 frames of the hit) leaves the attacker
+//   open for 22 frames and banks 15 meter for the defender, so a timed block
+//   is a punish, not a stall. A counter (a clean hit on a foe mid-attack)
+//   deals 1.5x damage, so reading a swing pays more than trading with it.
 
 export const CANVAS_WIDTH = 960;
 export const CANVAS_HEIGHT = 540;
@@ -32,6 +43,17 @@ export const COMBO_WINDOW_FRAMES = 90;
 export const KO_SLOWMO_FRAMES = 48;
 // Frames a fighter flashes white after taking a clean hit.
 export const HIT_FLASH_FRAMES = 6;
+// Frames after a block starts during which a blocked hit is a parry: the
+// defender timed the block to the swing, so no chip lands, the attacker is
+// left open, and the defender banks meter.
+export const PARRY_WINDOW_FRAMES = 8;
+// Frames the attacker reels after their hit is parried — a full punish window.
+export const PARRY_STUN_FRAMES = 22;
+// Meter the defender gains for a parry.
+export const PARRY_METER_GAIN = 15;
+// A clean hit that lands while the foe is mid-attack is a counter: it deals
+// this multiple of its damage, so reading a swing and punishing it pays.
+export const COUNTER_DAMAGE_MULTIPLIER = 1.5;
 
 // An attack's shape: reach in pixels from the attacker's centre, damage, and
 // its three phases in frames. Startup is the wind-up you can read, active is
@@ -63,14 +85,14 @@ export const FIGHTER_DEFS = [
     title: 'the Quake',
     width: 52,
     height: 100,
-    walkSpeed: 2.7,
+    walkSpeed: 2.9,
     jumpVelocity: 14.0,
     colors: {
       skin: '#d9a06f', hair: '#c22f5e', gi: '#2b6fd9', trim: '#7ef0d4',
       pants: '#232c3f', boots: '#141a26', accent: '#4dd8ff',
     },
-    punch: makeAttack('Haymaker', 72, 8, 7, 4, 11, 4, 0, 8),
-    kick: makeAttack('Stomp Kick', 92, 12, 11, 5, 16, 7, 1, 12),
+    punch: makeAttack('Haymaker', 72, 8, 5, 4, 11, 4, 0, 8),
+    kick: makeAttack('Stomp Kick', 92, 12, 10, 5, 16, 7, 1, 12),
     special: makeAttack('Quake Slam', 110, 18, 12, 6, 22, 12, 6, 0),
   },
 ];

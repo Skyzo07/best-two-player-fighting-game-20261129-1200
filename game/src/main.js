@@ -3,10 +3,14 @@
 // slow-motion beat on a knockout, screen shake from the effects system, and
 // the menu keys. The loop never trusts the frame rate: it accumulates real
 // time and runs whole logic steps, so the fight plays the same on any display.
+// A match is either two humans on one keyboard, or one human against the CPU
+// (rival or rookie): the CPU decides Player 2's keys once per logic step
+// through CpuInput, the same isDown/wasPressed shape the keyboard uses.
 //
-// `window.__emberClash` exposes the live match, fighters, input and effects
-// for playtesting and screenshots: a probe can read the round, the health
-// and the combo straight from the running game instead of guessing pixels.
+// `window.__emberClash` exposes the live match, fighters, input, effects and
+// a stats counter (parries, counters, blocks) for playtesting and
+// screenshots: a probe can read the round, the health and the combo straight
+// from the running game instead of guessing pixels.
 
 import { CANVAS_WIDTH, CANVAS_HEIGHT, GROUND_Y, ARENA_LEFT, ARENA_RIGHT, FIGHTER_DEFS, KO_SLOWMO_FRAMES } from './config.js';
 import { PLAYER_BINDINGS, InputManager } from './input.js';
@@ -14,6 +18,7 @@ import { Fighter } from './fighter.js';
 import { Effects } from './effects.js';
 import { SoundBank } from './audio.js';
 import { Match } from './match.js';
+import { CpuController, CpuInput } from './ai.js';
 import { drawStage, drawFighter, drawHud, drawTitle, drawBannerText, drawPause, drawMatchEnd } from './render.js';
 
 const STEP_MS = 1000 / 60;
@@ -29,7 +34,21 @@ const fighters = [
   new Fighter(FIGHTER_DEFS[1], 660, -1, 1),
 ];
 const match = new Match(fighters);
-window.__emberClash = { match, fighters, input, effects };
+// How the match is played: null for two humans, 'rival' or 'rookie' when
+// Player 2 is the CPU. The controller is rebuilt from a fixed seed at every
+// match start, so a CPU match replays the same way for the same human input.
+let cpuMode = null;
+let cpuController = null;
+const cpuInput = new CpuInput();
+// Counts of the reads the match has seen, for the probe and the HUD.
+const stats = { parries: 0, counters: 0, blocks: 0 };
+// How loud the rooftop crowd is, 0.12 idle to 1.0 roaring: a knockout sets it
+// to full, a big combo or a special lifts it, and it falls back slowly.
+let crowdExcitement = 0.12;
+window.__emberClash = {
+  match, fighters, input, effects, stats,
+  get cpuMode() { return cpuMode; },
+};
 
 let paused = false;
 let hitstop = 0;
@@ -39,9 +58,18 @@ let accumulator = 0;
 
 input.onFirstGesture = () => sounds.unlock();
 
-function startMatch() {
+function startMatch(difficulty = null) {
   sounds.unlock();
   sounds.select();
+  cpuMode = difficulty;
+  match.mode = difficulty === null ? 'versus' : `cpu-${difficulty}`;
+  cpuController = difficulty === null
+    ? null
+    : new CpuController(PLAYER_BINDINGS[1], 20261129, difficulty);
+  stats.parries = 0;
+  stats.counters = 0;
+  stats.blocks = 0;
+  crowdExcitement = 0.12;
   match.startMatch();
   sounds.startMusic();
 }
@@ -78,18 +106,36 @@ function consumeEvents(events) {
       if (event.kind === 'special') {
         sounds.specialHit();
         effects.addRing(event.x, event.y, fighters[0].def.colors.accent);
+        crowdExcitement = Math.max(crowdExcitement, 0.6);
       } else if (event.kind === 'kick') sounds.kick();
       else sounds.punch();
       effects.addHitSpark(event.x, event.y, event.kind === 'special' ? '#ffb347' : '#ffe9a8');
       // The damage number: white for a single hit, the attacker's accent
-      // colour and larger once a combo is rolling or a special lands.
+      // colour and larger once a combo is rolling or a special lands — and
+      // gold and largest for a counter, the read that earned it.
       const attacker = fighters[event.attacker];
       const comboHit = (event.combo || 0) >= 2;
-      const big = event.kind === 'special' || comboHit;
-      const color = big ? attacker.def.colors.accent : '#ffffff';
+      const big = event.kind === 'special' || comboHit || event.counter;
+      const color = event.counter ? '#ffd94d' : big ? attacker.def.colors.accent : '#ffffff';
       effects.addDamageNumber(event.x, event.y - 24, event.damage, color, big);
+      if (event.counter) {
+        stats.counters++;
+        effects.addCounterLabel(event.x, event.y - 52, attacker.def.colors.accent);
+        crowdExcitement = Math.max(crowdExcitement, 0.7);
+      }
+      if (comboHit) crowdExcitement = Math.max(crowdExcitement, 0.75);
       hitstop = Math.max(hitstop, HITSTOP_FRAMES[event.kind] || 4);
+    } else if (event.type === 'parry') {
+      // A parry rings, flashes gold, and tells the whole rooftop: the
+      // defender read the swing, the attacker is left wide open.
+      stats.parries++;
+      sounds.parry();
+      effects.addRing(event.x, event.y, '#ffd94d');
+      effects.addParryLabel(event.x, event.y - 52);
+      crowdExcitement = 1;
+      hitstop = Math.max(hitstop, 6);
     } else if (event.type === 'block') {
+      stats.blocks++;
       sounds.block();
       effects.addBlockSpark(event.x, event.y);
       effects.addBlockLabel(event.x, event.y - 30);
@@ -111,6 +157,8 @@ function consumeEvents(events) {
       // top of it freezes the very first frame of the finish.
       slowmo = KO_SLOWMO_FRAMES;
       hitstop = Math.max(hitstop, 12);
+      // The crowd goes wild for a knockout.
+      crowdExcitement = 1;
     }
   }
 }
@@ -132,26 +180,36 @@ function stepFrame() {
   if (previousState === 'intro' && match.state === 'fight') sounds.bell();
 
   if (match.state === 'fight') {
+    // Player 2 is the CPU in a CPU match: it decides this step's keys.
+    if (cpuController !== null) {
+      cpuInput.setStep(cpuController.decide(fighters[1], fighters[0], match));
+    }
     fighters[0].update(PLAYER_BINDINGS[0], input, fighters[1], events);
-    fighters[1].update(PLAYER_BINDINGS[1], input, fighters[0], events);
+    fighters[1].update(PLAYER_BINDINGS[1], cpuController !== null ? cpuInput : input, fighters[0], events);
     separate(fighters[0], fighters[1]);
+    cpuInput.endStep();
   } else if (match.state !== 'title') {
     fighters[0].idleTick(fighters[1]);
     fighters[1].idleTick(fighters[0]);
   }
   consumeEvents(events);
   effects.update();
+  // The crowd's roar falls back to a murmur between the loud moments.
+  crowdExcitement += (0.12 - crowdExcitement) * 0.008;
 }
 
 function handleMenuKeys() {
   if (input.wasPressed('KeyM')) toggleMute();
   if (input.wasPressed('KeyP')) togglePause();
-  if (match.state === 'title' && (input.wasPressed('Enter') || input.wasPressed('Space'))) {
-    startMatch();
+  if (match.state === 'title') {
+    if (input.wasPressed('Enter') || input.wasPressed('Space')) startMatch(null);
+    else if (input.wasPressed('Digit1')) startMatch('rival');
+    else if (input.wasPressed('Digit2')) startMatch('rookie');
   } else if (match.state === 'matchEnd' && (input.wasPressed('Enter') || input.wasPressed('Space') || input.wasPressed('KeyR'))) {
-    startMatch();
+    // A rematch keeps the mode: a CPU match stays a CPU match.
+    startMatch(cpuMode);
   } else if (match.state === 'roundEnd' && input.wasPressed('KeyR')) {
-    startMatch();
+    startMatch(cpuMode);
   }
 }
 
@@ -170,7 +228,7 @@ function render(now) {
   if (effects.shake > 0) {
     ctx.translate((Math.random() - 0.5) * effects.shake, (Math.random() - 0.5) * effects.shake);
   }
-  drawStage(ctx, now);
+  drawStage(ctx, now, crowdExcitement);
   if (match.state !== 'title') {
     drawFighter(ctx, fighters[1]);
     drawFighter(ctx, fighters[0]);

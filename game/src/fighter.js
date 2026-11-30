@@ -15,10 +15,19 @@
 //   under the attacker's health bar and drives the damage-number colour.
 //   The window only ticks while the fighter is updating, so a combo never
 //   decays away during a round intro or a round-end banner.
+// - Parries: a hit that lands within PARRY_WINDOW_FRAMES of the defender
+//   starting their block is a parry — no chip, the attacker reels for
+//   PARRY_STUN_FRAMES, the defender banks meter. A timed block is a punish.
+// - Counter hits: a clean hit on a foe mid-attack deals 1.5x damage, so
+//   reading a swing and stuffing it pays more than trading with it. The
+//   block clock is `stateTime`: it counts frames in the current state, so a
+//   fresh block reads as a small stateTime and a held block as a large one.
 
 import {
   ARENA_LEFT, ARENA_RIGHT, GRAVITY, GROUND_Y, MAX_HEALTH, MAX_METER,
   SPECIAL_COST, CHIP_DAMAGE, COMBO_WINDOW_FRAMES, HIT_FLASH_FRAMES,
+  PARRY_WINDOW_FRAMES, PARRY_STUN_FRAMES, PARRY_METER_GAIN,
+  COUNTER_DAMAGE_MULTIPLIER,
 } from './config.js';
 
 const BLOCKSTUN_FRAMES = 9;
@@ -238,8 +247,37 @@ export class Fighter {
     if (forward < -10 || forward > reach) return;
     this.attackHitDone = true;
     const blocked = opponent.isBlocking();
+    if (blocked && opponent.stateTime <= PARRY_WINDOW_FRAMES) {
+      // A parry: the defender's block started only just before the hit
+      // landed. No chip damage, the attacker is left wide open, and the
+      // defender banks meter for reading the swing.
+      opponent.meter = Math.min(MAX_METER, opponent.meter + PARRY_METER_GAIN);
+      this.applyParryStun();
+      this.combo = 0;
+      this.comboTimer = 0;
+      events.push({
+        type: 'parry',
+        kind: this.attackKind,
+        x: opponent.x - this.facing * 20,
+        y: opponent.y - opponent.currentHeight() * 0.6,
+        damage: 0,
+        blocked: true,
+        combo: 0,
+        air: !this.onGround,
+        attacker: this.index,
+        defender: opponent.index,
+      });
+      return;
+    }
+    // A clean hit on a foe mid-attack is a counter: it deals 1.5x damage.
+    const counter = !blocked && opponent.state === 'attack';
+    const damage = blocked
+      ? CHIP_DAMAGE
+      : counter
+        ? Math.max(1, Math.round(attack.damage * COUNTER_DAMAGE_MULTIPLIER))
+        : attack.damage;
     opponent.takeHit(
-      blocked ? CHIP_DAMAGE : attack.damage,
+      damage,
       attack.knockback, this.facing, blocked, this.attackKind, events,
     );
     if (blocked) {
@@ -258,14 +296,27 @@ export class Fighter {
       kind: this.attackKind,
       x: opponent.x - this.facing * 20,
       y: opponent.y - opponent.currentHeight() * 0.6,
-      damage: blocked ? CHIP_DAMAGE : attack.damage,
+      damage,
       blocked,
       combo: this.combo,
       air: !this.onGround,
+      // A counter hit, so the main loop can label it and size the number.
+      counter,
       // Who landed it, so the main loop can colour the damage number with
       // the attacker's accent and size it for combos and specials.
       attacker: this.index,
     });
+  }
+
+  // A parried attacker is left open: their attack is cut short and they reel
+  // for the parry stun, long enough for a full punish.
+  applyParryStun() {
+    this.currentAttack = null;
+    this.attackKind = null;
+    this.state = 'hit';
+    this.stunFrames = PARRY_STUN_FRAMES;
+    this.stateTime = 0;
+    this.flashFrames = HIT_FLASH_FRAMES;
   }
 
   takeHit(damage, knockback, direction, blocked, kind, events) {

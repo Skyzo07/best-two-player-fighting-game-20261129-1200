@@ -1,7 +1,8 @@
 // Ember Clash — everything drawn.
-// The stage (a neon rooftop at dusk), the two fighters (drawn from code, no
-// image files), the HUD (health, meter, timer, round pips, combo) and the
-// screens (title, banners, pause, match end). Every fighter is drawn in local
+// The stage (a neon rooftop at dusk, with a crowd of onlookers along the back
+// edge who sway and cheer when the fight gets loud), the two fighters (drawn
+// from code, no image files), the HUD (health, meter, timer, round pips,
+// combo, match mode) and the screens (title, banners, pause, match end).
 // space facing right, from its feet; the caller mirrors it with scale() when
 // the fighter faces left. Fighters are drawn at 1.2x their logic size so they
 // read at a glance on a screenshot: the reach the player feels is unchanged,
@@ -34,6 +35,68 @@ function skylineBuildings(seed, count, minW, maxW, minH, maxH) {
 const FAR_BUILDINGS = skylineBuildings(1234, 14, 50, 110, 90, 210);
 const NEAR_BUILDINGS = skylineBuildings(987, 10, 70, 130, 50, 140);
 
+// The rooftop crowd: sixteen onlookers along the back edge, seeded so the
+// same crowd stands there on every machine. They sway gently while the fight
+// is quiet and jump with their arms up when the excitement rises — a big
+// combo, a special, a knockout. Dark silhouettes with a coloured trim, so
+// they read as the crowd behind the fight, never as a third fighter.
+const CROWD = (() => {
+  const out = [];
+  let s = 20261129;
+  const next = () => {
+    s = (s * 1664525 + 1013904223) % 4294967296;
+    return s / 4294967296;
+  };
+  const trims = ['#ff7a4d', '#4dd8ff', '#ffb347', '#ff5a8a', '#7ef0d4', '#b9a8d8'];
+  for (let i = 0; i < 16; i++) {
+    out.push({
+      x: 40 + i * 58 + next() * 16,
+      h: 30 + next() * 16,
+      trim: trims[Math.floor(next() * trims.length)],
+      phase: next() * Math.PI * 2,
+      speed: 1.6 + next() * 1.4,
+    });
+  }
+  return out;
+})();
+
+function drawCrowd(ctx, t, excitement) {
+  for (const person of CROWD) {
+    // A cheer is a little hop: the higher the excitement, the higher the hop.
+    const hop = -Math.abs(Math.sin(t * person.speed + person.phase)) * 12 * excitement;
+    const y = 452 + hop;
+    const cheering = excitement > 0.45;
+    ctx.fillStyle = '#241a38';
+    // Body.
+    roundedRect(ctx, person.x - 9, y - person.h, 18, person.h, 6, '#241a38');
+    // Head.
+    ctx.fillStyle = '#3a2b52';
+    ctx.beginPath();
+    ctx.arc(person.x, y - person.h - 7, 7, 0, Math.PI * 2);
+    ctx.fill();
+    // A coloured trim across the chest, so each onlooker reads apart.
+    ctx.strokeStyle = person.trim;
+    ctx.globalAlpha = 0.75;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(person.x - 9, y - person.h + 10);
+    ctx.lineTo(person.x + 9, y - person.h + 10);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    if (cheering) {
+      // Arms thrown up.
+      ctx.strokeStyle = '#241a38';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(person.x - 8, y - person.h + 8);
+      ctx.lineTo(person.x - 15, y - person.h - 12);
+      ctx.moveTo(person.x + 8, y - person.h + 8);
+      ctx.lineTo(person.x + 15, y - person.h - 12);
+      ctx.stroke();
+    }
+  }
+}
+
 function limb(ctx, x1, y1, x2, y2, width, color) {
   ctx.strokeStyle = color;
   ctx.lineWidth = width;
@@ -56,7 +119,7 @@ function roundedRect(ctx, x, y, w, h, r, color) {
   ctx.fill();
 }
 
-export function drawStage(ctx, timeMs) {
+export function drawStage(ctx, timeMs, excitement = 0.12) {
   const t = timeMs / 1000;
   // Dusk sky.
   const sky = ctx.createLinearGradient(0, 0, 0, 452);
@@ -191,6 +254,9 @@ export function drawStage(ctx, timeMs) {
   ctx.moveTo(0, 496);
   ctx.lineTo(960, 496);
   ctx.stroke();
+  // The crowd along the back edge, behind the fighters: they sway while the
+  // fight is quiet and jump when it gets loud.
+  drawCrowd(ctx, t, excitement);
   // Rooftop clutter: two humming AC units with slowly turning fans, and an
   // antenna at the right edge with a blinking red beacon.
   for (const unitX of [60, 850]) {
@@ -507,6 +573,11 @@ export function drawHud(ctx, match, fighters) {
   ctx.font = 'bold 11px "Trebuchet MS", Verdana, sans-serif';
   ctx.fillStyle = 'rgba(244, 234, 216, 0.75)';
   ctx.fillText(`ROUND ${match.round}`, 480, 92);
+  // How the match is being played, under the round: 2 PLAYERS, or VS CPU.
+  ctx.fillText(
+    match.mode === 'versus' ? '2 PLAYERS' : match.mode === 'cpu-rival' ? 'VS CPU — RIVAL' : 'VS CPU — ROOKIE',
+    480, 108,
+  );
   // Round pips.
   for (let i = 0; i < 2; i++) {
     ctx.fillStyle = a.wins > i ? '#ffb347' : 'rgba(244, 234, 216, 0.25)';
@@ -605,16 +676,17 @@ export function drawTitle(ctx, timeMs, fighters) {
   ctx.fillStyle = '#f4ead8';
   ctx.fillText('P1 KIRA: A/D move · W jump · S block · F jab · G kick · H special', 480, 420);
   ctx.fillText('P2 BRAM: ←/→ move · ↑ jump · ↓ block · K punch · L kick · ; special', 480, 444);
-  // The prompt pulses instead of blinking off, so it is always readable —
-  // and always present in a screenshot of the title screen.
-  ctx.font = 'bold 22px "Trebuchet MS", Verdana, sans-serif';
+  // How to start: Enter for two players on one keyboard, 1 or 2 to fight the
+  // CPU instead — rival reads your swings, rookie gives you room to learn.
+  ctx.font = 'bold 19px "Trebuchet MS", Verdana, sans-serif';
   ctx.fillStyle = '#ffe9a8';
   ctx.globalAlpha = 0.65 + 0.35 * Math.sin(t * 3);
-  ctx.fillText('PRESS ENTER OR CLICK TO FIGHT', 480, 492);
+  ctx.fillText('ENTER — 2 PLAYERS      ·      1 — VS CPU (RIVAL)      ·      2 — VS CPU (ROOKIE)', 480, 486);
   ctx.globalAlpha = 1;
   ctx.font = '13px "Trebuchet MS", Verdana, sans-serif';
   ctx.fillStyle = 'rgba(244, 234, 216, 0.6)';
-  ctx.fillText('Hold away from your foe to block. Land hits to charge your meter — a full half-meter fires your special.', 480, 518);
+  ctx.fillText('Block just as a hit lands to PARRY it — your foe is left wide open. Hit a foe mid-swing for a COUNTER.', 480, 512);
+  ctx.fillText('Hold away from your foe to block. Land hits to charge your meter — a full half-meter fires your special.', 480, 530);
 }
 
 function drawTitleCard(ctx, x, y, fighter, accent) {

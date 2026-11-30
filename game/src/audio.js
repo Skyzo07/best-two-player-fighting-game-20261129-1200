@@ -1,8 +1,8 @@
 // Ember Clash — synthesized sound.
 // Every sound is made with the Web Audio API at run time: oscillators and
-// filtered noise, no audio files. The context is created on the first user
-// gesture (a key press or a click), and everything is guarded so a browser
-// without audio still plays the game silently.
+// filtered noise, no audio files. A parry rings higher than a block, a
+// counter hit lands with the same thud as any clean hit — the label, not the
+// sound, tells you it was a counter.
 
 const MUSIC_STEPS = [
   55.0, 0, 55.0, 65.41, 49.0, 0, 58.27, 73.42,
@@ -103,6 +103,14 @@ export class SoundBank {
   block() {
     this.tone(1250, 900, 0.06, 'square', 0.18);
     this.noise(0.05, 0.25, 3200);
+  }
+
+  // A parry rings higher and brighter than a block: two clear pings, so the
+  // timed block sounds like the read it was.
+  parry() {
+    this.tone(1568, 1568, 0.12, 'square', 0.22);
+    this.tone(2093, 2093, 0.18, 'sine', 0.15);
+    this.noise(0.06, 0.2, 5200);
   }
 
   swing() {

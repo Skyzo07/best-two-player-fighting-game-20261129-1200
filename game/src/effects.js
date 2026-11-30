@@ -1,5 +1,5 @@
 // Ember Clash — hit sparks, dust, shockwave rings, screen shake, floating
-// damage numbers and the knockout screen flash.
+// damage numbers, combat labels (PARRY! / COUNTER!) and the knockout flash.
 // Particles are plain objects; nothing here knows about fighters or rounds,
 // it only takes positions and colours and draws them until they fade.
 // Damage numbers are particles too (kind 'text'): they rise, shrink slightly
@@ -81,6 +81,26 @@ export class Effects {
       life: 30, max: 30, size: 14, color: '#bfe9ff',
       text: 'BLOCK', gravity: 0,
     });
+  }
+
+  // A floating combat label: PARRY! in gold for a timed block, COUNTER! in
+  // the attacker's accent for a hit on a foe mid-swing. Larger than the
+  // damage numbers, so the read that earned it is the thing you see.
+  addCombatLabel(x, y, text, color, size) {
+    this.particles.push({
+      kind: 'text', x, y,
+      vx: 0, vy: -1.4,
+      life: 38, max: 38, size, color,
+      text, gravity: 0,
+    });
+  }
+
+  addParryLabel(x, y) {
+    this.addCombatLabel(x, y, 'PARRY!', '#ffd94d', 24);
+  }
+
+  addCounterLabel(x, y, color) {
+    this.addCombatLabel(x, y, 'COUNTER!', color, 24);
   }
 
   // The knockout burst: a ring plus a spray of sparks in the loser's colours,

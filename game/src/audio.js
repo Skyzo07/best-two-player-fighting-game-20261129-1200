@@ -127,6 +127,14 @@ export class SoundBank {
     this.tone(180, 60, 0.3, 'square', 0.25);
   }
 
+  // The Ember Shove: a short metallic shove — a rising ping over a puff of
+  // air — brighter than a block, duller than a parry, so the escape sounds
+  // like neither a read nor a failure.
+  pushblock() {
+    this.noise(0.09, 0.35, 2200);
+    this.tone(880, 1320, 0.1, 'square', 0.18);
+  }
+
   swing() {
     this.noise(0.07, 0.16, 1800);
   }

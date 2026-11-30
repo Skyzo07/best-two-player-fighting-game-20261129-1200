@@ -38,6 +38,10 @@ import {
 import { Guard, GUARD_BREAK_STUN_FRAMES } from './guard.js';
 import { surgeActive, surgeDamage, surgeMeterGain, specialCostFor } from './comeback.js';
 import { BOLT_COST } from './projectile.js';
+import {
+  PUSHBLOCK_COST, PUSHBLOCK_GUARD_RELIEF, PUSHBLOCK_SHOVE,
+  PUSHBLOCK_SELF_PUSH, pushblockReady,
+} from './pushblock.js';
 
 const BLOCKSTUN_FRAMES = 9;
 const HITSTUN_FRAMES = { punch: 10, kick: 14, special: 20, sweep: 24, overhead: 16 };
@@ -149,6 +153,17 @@ export class Fighter {
     }
 
     if (this.state === 'hit' || this.state === 'blockstun') {
+      // The Ember Shove: a defender pinned in blockstun can tap Punch to
+      // spend 25 meter, shove the attacker away and clear a chunk of guard
+      // strain instead of eating the rest of the pressure. A tap with too
+      // little meter is denied, so the player learns the cost at a glance.
+      if (this.state === 'blockstun' && input.wasPressed(bindings.punch)) {
+        if (this.tryPushblock(opponent, events)) {
+          this.applyPhysics(events);
+          return;
+        }
+        events.push({ type: 'deny', x: this.x, y: this.y - 110 });
+      }
       if (this.stateTime >= this.stunFrames) this.setState('idle');
       this.applyPhysics(events);
       return;
@@ -385,6 +400,32 @@ export class Fighter {
     this.stunFrames = PARRY_STUN_FRAMES;
     this.stateTime = 0;
     this.flashFrames = HIT_FLASH_FRAMES;
+  }
+
+  // The Ember Shove (pushblock): spend meter to shove the attacker out of
+  // range and clear guard strain, ending blockstun at once. The attacker's
+  // swing is not cancelled — it just lands on air — so the shove buys
+  // space, not a punish. The guard comes back up held, not freshly timed:
+  // stateTime is set past the parry window, so a shove can never be chained
+  // straight into a parry. Returns false when the fighter cannot afford it.
+  tryPushblock(opponent, events) {
+    if (!pushblockReady(this)) return false;
+    this.meter -= PUSHBLOCK_COST;
+    this.guard.relieve(PUSHBLOCK_GUARD_RELIEF);
+    // The attacker is in front of the defender, so the defender's facing
+    // is the shove's direction; the defender hops back a step as well.
+    opponent.vx = this.facing * PUSHBLOCK_SHOVE;
+    this.vx = -this.facing * PUSHBLOCK_SELF_PUSH;
+    this.setState('block');
+    this.stateTime = PARRY_WINDOW_FRAMES;
+    events.push({
+      type: 'pushblock',
+      x: this.x + this.facing * 26,
+      y: this.y - 70,
+      attacker: opponent.index,
+      defender: this.index,
+    });
+    return true;
   }
 
   takeHit(damage, knockback, direction, blocked, kind, events) {

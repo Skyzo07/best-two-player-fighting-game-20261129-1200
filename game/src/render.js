@@ -787,7 +787,7 @@ export function drawTitle(ctx, timeMs, fighters) {
   ctx.fillText('P2 BRAM: ←/→ move · ↑ jump · ↓ block · K punch · L kick · ; special', 480, 444);
   ctx.font = 'bold 14px "Trebuchet MS", Verdana, sans-serif';
   ctx.fillStyle = '#ffe9a8';
-  ctx.fillText('NEW — F+G hurls an EMBER BOLT (25 meter) · blocking strains your GUARD, break it and you reel · under 30 HP you burn with EMBER SURGE', 480, 398);
+  ctx.fillText('NEW — PUNCH while pinned in blockstun: EMBER SHOVE (25 meter) shoves the attacker away and clears your GUARD · F+G hurls an EMBER BOLT (25 meter) · under 30 HP you burn with EMBER SURGE', 480, 398);
   // How to start: Enter for two players on one keyboard, 1 or 2 to fight the
   // CPU instead — rival reads your swings, rookie gives you room to learn,
   // champion studies how you block and punishes the habit.
@@ -798,7 +798,7 @@ export function drawTitle(ctx, timeMs, fighters) {
   ctx.globalAlpha = 1;
   ctx.font = '13px "Trebuchet MS", Verdana, sans-serif';
   ctx.fillStyle = 'rgba(244, 234, 216, 0.6)';
-  ctx.fillText('Block just as a hit lands to PARRY it — your foe is left wide open. Hit a foe mid-swing for a COUNTER.', 480, 512);
+  ctx.fillText('Block just as a hit lands to PARRY it — your foe is left wide open. Hit a foe mid-swing for a COUNTER. Pinned in blockstun? Tap PUNCH to SHOVE (25 meter).', 480, 512);
   ctx.fillText('Crouch + punch is an OVERHEAD (block it standing) · crouch + kick is a SWEEP (block it crouching).', 480, 530);
 }
 

@@ -109,6 +109,30 @@ export class Effects {
     this.addCombatLabel(x, y, 'GUARD BREAK!', '#ff5a3c', 28);
   }
 
+  // An Ember Shove reads in teal, between a block and a parry: the defender
+  // spent meter to buy space, and the label says what just happened.
+  addPushblockLabel(x, y) {
+    this.addCombatLabel(x, y, 'SHOVE!', '#7ef0d4', 22);
+  }
+
+  // The shove's burst: a teal ring and a spray of sparks flying in the
+  // shove's direction (dir is the defender's facing, toward the attacker),
+  // so the push reads as a push and not another block.
+  addPushblockBurst(x, y, dir) {
+    this.addRing(x, y, '#7ef0d4');
+    for (let i = 0; i < 10; i++) {
+      const angle = (Math.random() - 0.5) * Math.PI * 0.9;
+      const speed = 2 + Math.random() * 4;
+      this.particles.push({
+        kind: 'dot', x, y,
+        vx: Math.cos(angle) * speed * dir, vy: Math.sin(angle) * speed - 1,
+        life: 10 + Math.random() * 8, max: 18,
+        size: 2 + Math.random() * 2, color: '#7ef0d4', gravity: 0.1,
+      });
+    }
+    this.shake = Math.max(this.shake, 4);
+  }
+
   // The knockout burst: a ring plus a spray of sparks in the loser's colours,
   // a white flash over the stage and the biggest shake in the game.
   addKOBlast(x, y, color) {

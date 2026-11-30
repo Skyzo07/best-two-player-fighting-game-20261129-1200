@@ -44,7 +44,7 @@ let cpuMode = null;
 let cpuController = null;
 const cpuInput = new CpuInput();
 // Counts of the reads the match has seen, for the probe and the HUD.
-const stats = { parries: 0, counters: 0, blocks: 0 };
+const stats = { parries: 0, counters: 0, blocks: 0, pushblocks: 0 };
 // How loud the rooftop crowd is, 0.12 idle to 1.0 roaring: a knockout sets it
 // to full, a big combo or a special lifts it, and it falls back slowly.
 let crowdExcitement = 0.12;
@@ -72,6 +72,7 @@ function startMatch(difficulty = null) {
   stats.parries = 0;
   stats.counters = 0;
   stats.blocks = 0;
+  stats.pushblocks = 0;
   crowdExcitement = 0.12;
   projectiles.reset();
   match.startMatch();
@@ -157,6 +158,18 @@ function consumeEvents(events) {
       effects.addRing(event.x, event.y, '#ff5a3c');
       crowdExcitement = 1;
       hitstop = Math.max(hitstop, 8);
+    } else if (event.type === 'pushblock') {
+      // The Ember Shove: the defender spent meter to shove the attacker
+      // away and clear guard strain. Teal burst, SHOVE! label, small
+      // hitstop so the escape reads — and the crowd likes a great escape
+      // almost as much as a parry.
+      stats.pushblocks++;
+      sounds.pushblock();
+      const defender = fighters[event.defender];
+      effects.addPushblockBurst(event.x, event.y, defender.facing);
+      effects.addPushblockLabel(event.x, event.y - 52);
+      crowdExcitement = Math.max(crowdExcitement, 0.8);
+      hitstop = Math.max(hitstop, 4);
     } else if (event.type === 'boltCast') {
       // The fireball leaves the hand with a whoosh and a ring of embers.
       sounds.bolt();

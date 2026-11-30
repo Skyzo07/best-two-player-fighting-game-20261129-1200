@@ -25,6 +25,12 @@ export class Guard {
     this.value = 0;
   }
 
+  // Clear some of the strain, as an Ember Shove does: the guard breathes
+  // again, but only by the relief given — the rest of the pressure stays.
+  relieve(amount) {
+    this.value = Math.max(0, this.value - amount);
+  }
+
   // Absorb one blocked hit of `kind`. Returns true when the guard shatters.
   absorb(kind) {
     this.value += GUARD_DAMAGE[kind] || 8;
@@ -36,7 +42,9 @@ export class Guard {
   }
 
   // One logic frame: the gauge drains back while the fighter is not holding
-  // a block, so disengaging resets the pressure.
+  // a block, so disengaging resets the pressure — and a shove (see
+  // pushblock.js) clears a chunk of it at once, which is what lets a
+  // defender who spent meter survive a second press instead of breaking.
   tick(isBlocking) {
     if (!isBlocking && this.value > 0) {
       this.value = Math.max(0, this.value - GUARD_REGEN_PER_FRAME);

@@ -15,7 +15,11 @@
 //   he just gets to swing now. After the change the same 10 seeded matches
 //   split 6–4 to Kira, with total damage 195 to 167: still Kira's game up
 //   close, but Bram wins his share.
-// - Air attacks (jump + punch or kick) deal the same damage as their grounded
+// - Recoveries are two frames shorter across the board (v6): a swing
+//   comes back sooner, so more attacks fit in a round and the defender
+//   gets more chances to block — the fight stays dense instead of
+//   resetting to neutral after every exchange. The whiff-punish window
+//   is unchanged (the last 4 frames of recovery), so reads still pay.
 //   versions but build no meter and lunge nowhere, so they are a spacing tool
 //   and a jump-in punish, never a meter farm: the special race still runs on
 //   grounded hits. A blocked hit breaks the attacker's combo.
@@ -53,8 +57,12 @@ export const KO_SLOWMO_FRAMES = 48;
 export const HIT_FLASH_FRAMES = 6;
 // Frames after a block starts during which a blocked hit is a parry: the
 // defender timed the block to the swing, so no chip lands, the attacker is
-// left open, and the defender banks meter.
-export const PARRY_WINDOW_FRAMES = 8;
+// left open, and the defender banks meter. Six frames, not eight (v6):
+// the faster recoveries mean the defender re-blocks fresh far more often,
+// and an eight-frame window turned too many plain blocks into parries —
+// the parry stays a read you have to time, and a block held a beat late
+// is a block again.
+export const PARRY_WINDOW_FRAMES = 6;
 // Frames the attacker reels after their hit is parried — a full punish window.
 export const PARRY_STUN_FRAMES = 22;
 // Meter the defender gains for a parry.
@@ -88,13 +96,13 @@ export const FIGHTER_DEFS = [
       skin: '#f2c29b', hair: '#e23b2e', gi: '#d9362b', trim: '#ffb347',
       pants: '#3a2b3f', boots: '#241a26', accent: '#ff7a4d',
     },
-    punch: makeAttack('Jab', 66, 5, 4, 3, 7, 2, 0, 8),
-    kick: makeAttack('Roundhouse', 96, 10, 8, 4, 11, 5, 2, 12),
-    special: makeAttack('Ember Rush', 120, 15, 10, 6, 16, 9, 9, 0),
+    punch: makeAttack('Jab', 66, 5, 4, 3, 5, 2, 0, 8),
+    kick: makeAttack('Roundhouse', 96, 10, 8, 4, 9, 5, 2, 12),
+    special: makeAttack('Ember Rush', 120, 15, 10, 6, 14, 9, 9, 0),
     // Crouch + punch: an overhead chop — slow, but a crouching block cannot
     // stop it. Crouch + kick: a low sweep that knocks the foe down.
-    overhead: makeAttack('Ember Chop', 70, 9, 13, 3, 15, 5, 2, 10, 'high'),
-    sweep: makeAttack('Ember Sweep', 88, 7, 9, 3, 16, 6, 3, 10, 'low'),
+    overhead: makeAttack('Ember Chop', 70, 9, 13, 3, 13, 5, 2, 10, 'high'),
+    sweep: makeAttack('Ember Sweep', 88, 7, 9, 3, 14, 6, 3, 10, 'low'),
     // Punch + kick together hurls the Ember Bolt: the cast itself is a short
     // wind-up with no melee reach (range is the fireball's flight), and the
     // damage lives on the bolt in projectile.js, not on this swing.
@@ -112,11 +120,11 @@ export const FIGHTER_DEFS = [
       skin: '#d9a06f', hair: '#c22f5e', gi: '#2b6fd9', trim: '#7ef0d4',
       pants: '#232c3f', boots: '#141a26', accent: '#4dd8ff',
     },
-    punch: makeAttack('Haymaker', 72, 8, 5, 4, 11, 4, 0, 8),
-    kick: makeAttack('Stomp Kick', 92, 12, 10, 5, 16, 7, 1, 12),
-    special: makeAttack('Quake Slam', 110, 18, 12, 6, 22, 12, 6, 0),
-    overhead: makeAttack('Quake Chop', 74, 12, 15, 3, 18, 6, 2, 10, 'high'),
-    sweep: makeAttack('Quake Sweep', 84, 9, 11, 3, 18, 7, 2, 10, 'low'),
+    punch: makeAttack('Haymaker', 72, 8, 5, 4, 9, 4, 0, 8),
+    kick: makeAttack('Stomp Kick', 92, 12, 10, 5, 14, 7, 1, 12),
+    special: makeAttack('Quake Slam', 110, 18, 12, 6, 19, 12, 6, 0),
+    overhead: makeAttack('Quake Chop', 74, 12, 15, 3, 16, 6, 2, 10, 'high'),
+    sweep: makeAttack('Quake Sweep', 84, 9, 11, 3, 16, 7, 2, 10, 'low'),
     // Punch + kick together hurls the Ember Bolt: the cast itself is a short
     // wind-up with no melee reach (range is the fireball's flight), and the
     // damage lives on the bolt in projectile.js, not on this swing.

@@ -24,6 +24,7 @@
 
 import { ARENA_LEFT, ARENA_RIGHT } from './config.js';
 import { BOLT_COST } from './projectile.js';
+import { pushblockWorthIt } from './pushblock.js';
 
 function mulberry32(seed) {
   let s = seed >>> 0;
@@ -40,9 +41,9 @@ function mulberry32(seed) {
 // times that block as a parry, and how often it presses an attack in range.
 const DIFFICULTIES = {
   rookie: { reactionFrames: 18, blockChance: 0.25, parryChance: 0.05, aggression: 0.4 },
-  rival: { reactionFrames: 8, blockChance: 0.5, parryChance: 0.35, aggression: 0.65 },
+  rival: { reactionFrames: 8, blockChance: 0.5, parryChance: 0.35, aggression: 0.72 },
   // Champion: fastest reactions, best reads, and it adapts to its foe.
-  champion: { reactionFrames: 6, blockChance: 0.6, parryChance: 0.45, aggression: 0.8 },
+  champion: { reactionFrames: 6, blockChance: 0.6, parryChance: 0.45, aggression: 0.85 },
 };
 
 // The CPU's input adapter: the same isDown/wasPressed shape as InputManager,
@@ -128,12 +129,15 @@ export class CpuController {
   // How likely a block plan is to crouch: half and half with no evidence,
   // biased toward the stance that stops the mixup the foe throws most —
   // a foe who sweeps a lot gets crouch-blocked, one who chops overhead
-  // gets stood up to. Clamped, so the stance is never a certainty the foe
-  // can play around for free.
+  // gets stood up to. It adapts after just two mixups now, and the bias
+  // runs further, so a read block stops the foe's favourite mixup more
+  // often — a mixup that gets blocked is a block the match keeps, not a
+  // hit the attacker banks. Clamped, so the stance is never a certainty
+  // the foe can play around for free.
   blockCrouchChance() {
     const total = this.opp.sweeps + this.opp.overheads;
-    if (total < 4) return 0.5;
-    return Math.min(0.75, Math.max(0.25, this.opp.sweeps / total));
+    if (total < 2) return 0.5;
+    return Math.min(0.8, Math.max(0.2, this.opp.sweeps / total));
   }
 
   // One decision for this logic step: { held: [codes], pressed: [codes] }.
@@ -143,6 +147,19 @@ export class CpuController {
     const b = this.bindings;
     const held = [];
     const pressed = [];
+    // The Ember Shove: pinned in blockstun with a strained guard and meter
+    // banked, the CPU spends the meter to shove the attacker away instead
+    // of eating the rest of the pressure. The roll is per frame over the
+    // blockstun, so a strained guard shoves most of the time — but only
+    // while the meter lasts, and a broke defender still breaks.
+    if (self.state === 'blockstun' && pushblockWorthIt(self, Math.abs(opponent.x - self.x))) {
+      const shoveChance = this.difficulty === 'champion' ? 0.35
+        : this.difficulty === 'rival' ? 0.25 : 0.12;
+      if (this.rng() < shoveChance) {
+        pressed.push(b.punch);
+        return { held, pressed };
+      }
+    }
     // A busy fighter takes no input: hit, stunned, mid-attack or down.
     if (self.state === 'ko' || self.state === 'hit' || self.state === 'blockstun' || self.state === 'attack') {
       this.plan = null;
@@ -209,17 +226,19 @@ export class CpuController {
     // a later block still stops the damage, at the price of chip.
     const oppAttacking = opponent.state === 'attack' && opponent.currentAttack !== null;
     if (oppAttacking) {
-      // Whiff punish (champion only): a swing past its active frames cannot
-      // hit back — but only strike when the punish lands after the foe has
-      // recovered, so it is a real punish and not a free counter during
-      // recovery: the foe is free (and can block) by the time it lands. A
-      // punish that lands while the foe is still recovering would be an
-      // unblockable counter every time, and the match stops being a fight
-      // about blocking — measured headlessly, the ungated version collapsed
-      // blocks from ~49 to ~6 a match and the match-up from 6–4 to 10–0.
+      // Whiff punish: a swing past its active frames cannot hit back — but
+      // only strike when the punish lands after the foe has recovered, so
+      // it is a real punish and not a free counter during recovery: the foe
+      // is free (and can block) by the time it lands. A punish that lands
+      // while the foe is still recovering would be an unblockable counter
+      // every time, and the match stops being a fight about blocking —
+      // measured headlessly, the ungated version collapsed blocks from
+      // ~49 to ~6 a match and the match-up from 6–4 to 10–0. The champion
+      // punishes every gated whiff; the rival reads half of them.
       const attackTotal = opponent.currentAttack.startup + opponent.currentAttack.active + opponent.currentAttack.recovery;
       const remainingRecovery = attackTotal - opponent.stateTime;
-      if (this.difficulty === 'champion' && remainingRecovery > 0 && remainingRecovery <= 4 && dist < self.def.kick.range + 10) {
+      const punishOdds = this.difficulty === 'champion' ? 1 : 0;
+      if (punishOdds > 0 && remainingRecovery > 0 && remainingRecovery <= 4 && dist < self.def.kick.range + 10 && r() < punishOdds) {
         pressed.push(dist <= self.def.punch.range ? b.punch : b.kick);
         return { held, pressed };
       }

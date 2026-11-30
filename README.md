@@ -74,7 +74,8 @@ falls over the winner.
 - `game/index.html` — the page: canvas, controls table, no external references.
 - `game/src/config.js` — all tuning: arena, timing, both fighters and their moves, including the sweep and overhead of each.
 - `game/src/input.js` — keyboard state, one press per attack, per-player bindings.
-- `game/src/fighter.js` — the fighter state machine: movement, jumps, blocks, attacks, damage, air attacks, combos, parries, counter hits, the high/low mixups (sweep knockdowns, overheads), the Ember Bolt cast, and the guard gauge.
+- `game/src/fighter.js` — the fighter state machine: movement, jumps, blocks, attacks, damage, air attacks, combos, parries, counter hits, the high/low mixups (sweep knockdowns, overheads), the Ember Bolt cast, the Ember Shove out of blockstun, and the guard gauge.
+- `game/src/pushblock.js` — the Ember Shove (v6): its cost, guard relief, shove strength, and when the CPU judges it worth the meter.
 - `game/src/guard.js` — the guard gauge: blocked hits strain it, a full gauge shatters it into a 45-frame punish window, and it drains back off block.
 - `game/src/comeback.js` — Ember Surge: under 30 HP a fighter deals +25% damage, builds meter twice as fast, and pays less for the special.
 - `game/src/projectile.js` — the Ember Bolt: fireballs that fly the rooftop and resolve through the defender's own hit handling — chip, guard strain, parry, combo, knockout.
@@ -116,6 +117,40 @@ damage 262 to 207. The rival CPU beats a button-masher 9/10, and the
 champion CPU beats the rival CPU 10/10 (total damage 202 to 81, 21 KOs), so
 the adaptation is a real step up, not a label. The headless suite lives
 beside the entry, not in it.
+
+## v6 — the Ember Shove (round 4, final)
+
+v5's guard crush cost blocks: the guard gauge broke so often that the
+defender spent rounds reeling instead of blocking (44.6 blocks a match,
+down from 51.0 in v4). Two plain tunings were tried first and both measured
+worse — a higher block chance and a softer guard strain — so v6 recovers
+defence with a new mechanic instead of a knob. While pinned in blockstun,
+tap Punch with 25 meter to **Ember Shove**: the attacker is shoved away,
+45 guard is cleared, and blockstun ends at once. It costs meter, so a broke
+defender still breaks under pressure, and the guard comes back up held, not
+freshly timed, so a shove never chains into a parry. The CPU shoves only
+when its guard is already strained (40+), and it reads mixups faster now
+(adapts after two mixups, bias to 0.2–0.8). Recoveries are two frames
+shorter across the board, so more attacks fit in a round and the fight
+stays dense; the parry window narrowed 8 → 6 frames, because the faster
+tempo had the defender re-blocking fresh so often that parries were eating
+plain blocks.
+
+Measured headlessly, same 10 seeded matches as v5 (rival vs rival): **48.9
+blocks a match (v5: 44.6)**, 23.3 parries (23.4), 60.6 hits (63.4), 16.2
+counters (19.3), 27 KOs (29), 3.2 bolts (2.8) and 0.5 guard breaks (1.3),
+with 8.4 Ember Shoves a match — the shove is used, the breaks nearly stop,
+and blocks are back above v5. Champion vs rival is still 10–0 and better
+than v5 on hits (54.1 vs 50.9), parries (23.0 vs 22.2) and counters (14.3
+vs 12.7); the rival now beats the button-masher 10/10 (was 9/10). Two
+things did not survive measurement and were cut: a guard-high retreat step
+(it broke pressure so thoroughly that hits and blocks both fell) and a
+rival whiff-punish (it replaced block decisions with attacks and collapsed
+blocks to 25.9). Determinism holds (two runs byte-identical, champion
+included), all scripted checks pass (parry, counter, sweep, overhead,
+bolt, guard break), and the probe is clean: 0 console errors, 0
+non-localhost requests. Screenshot 3 is the shove itself, staged live:
+teal burst, SHOVE! label, Bram's meter falling 30 → 5.
 
 Two balance traps found and fixed while measuring v4, so they are worth
 recording: a first whiff-punish fired while the foe was still in recovery,

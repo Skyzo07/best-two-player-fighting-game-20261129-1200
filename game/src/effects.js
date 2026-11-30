@@ -122,11 +122,30 @@ export class Effects {
     this.shake = Math.max(this.shake, 13);
   }
 
+  // Match-win confetti: coloured paper falling over the winner, in the
+  // two fighters' accent colours plus gold.
+  addConfetti(x, y) {
+    const colors = ['#ff7a4d', '#4dd8ff', '#ffd94d', '#ff5a8a', '#7ef0d4'];
+    for (let i = 0; i < 48; i++) {
+      this.particles.push({
+        kind: 'confetti', x: x + (Math.random() - 0.5) * 560, y: y - Math.random() * 60,
+        vx: (Math.random() - 0.5) * 1.2, vy: 0.6 + Math.random() * 1.4,
+        life: 110 + Math.random() * 50, max: 160,
+        size: 4 + Math.random() * 4, color: colors[i % colors.length],
+        gravity: 0.06, rot: Math.random() * Math.PI * 2, vr: (Math.random() - 0.5) * 0.3,
+      });
+    }
+  }
+
   update() {
     for (const p of this.particles) {
       p.x += p.vx;
       p.y += p.vy;
       p.vy += p.gravity;
+      if (p.kind === 'confetti') {
+        p.rot += p.vr;
+        p.vx += Math.sin(p.life * 0.15) * 0.05;
+      }
       p.life--;
     }
     this.particles = this.particles.filter((p) => p.life > 0);
@@ -157,6 +176,14 @@ export class Effects {
         ctx.strokeText(p.text, p.x, p.y);
         ctx.fillStyle = p.color;
         ctx.fillText(p.text, p.x, p.y);
+      } else if (p.kind === 'confetti') {
+        ctx.globalAlpha = Math.min(1, alpha * 1.5);
+        ctx.fillStyle = p.color;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot || 0);
+        ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+        ctx.restore();
       } else {
         ctx.globalAlpha = alpha;
         ctx.fillStyle = p.color;

@@ -319,7 +319,11 @@ function attackExtension(fighter) {
 export function drawFighter(ctx, fighter) {
   const c = fighter.def.colors;
   const ext = attackExtension(fighter);
-  const crouch = fighter.state === 'block' && fighter.blockCrouch;
+  // A sweep is a low crouch with the leg out; an overhead winds the arm up
+  // high and chops down — both read at a glance, unlike a jab.
+  const sweeping = fighter.state === 'attack' && fighter.attackKind === 'sweep';
+  const overhead = fighter.state === 'attack' && fighter.attackKind === 'overhead';
+  const crouch = (fighter.state === 'block' && fighter.blockCrouch) || sweeping;
   const hipY = crouch ? -40 : -54;
   const chestY = crouch ? -66 : -82;
   const headY = crouch ? -80 : -102;
@@ -374,8 +378,12 @@ export function drawFighter(ctx, fighter) {
   // Back leg.
   const backFootX = fighter.state === 'jump' ? -12 : -14 - swing;
   limb(ctx, 0, hipY, backFootX, -2, 10, c.pants);
-  // Front leg: extended on a kick, tucked on a jump.
-  if (fighter.state === 'attack' && fighter.attackKind === 'kick') {
+  // Front leg: low and long on a sweep, extended on a kick, tucked on a jump.
+  if (sweeping) {
+    const reach = fighter.currentAttack.range * 0.75 * ext;
+    limb(ctx, 0, hipY, reach, -10, 10, c.pants);
+    limb(ctx, reach, -10, reach + 14, -6, 8, c.boots);
+  } else if (fighter.state === 'attack' && fighter.attackKind === 'kick') {
     const reach = fighter.currentAttack.range * 0.7 * ext;
     limb(ctx, 0, hipY, reach, -38, 10, c.pants);
     limb(ctx, reach, -38, reach + 12, -30, 8, c.boots);
@@ -410,11 +418,25 @@ export function drawFighter(ctx, fighter) {
     limb(ctx, -4, chestY - 6, -18, chestY + 12, 8, c.skin);
   }
   // Front arm: extended on a punch or a special, guard up on a block.
+  // An overhead winds the arm high above the head, then chops down.
   if (fighter.victory) {
     limb(ctx, 4, chestY - 6, 22, chestY - 36, 9, c.skin);
     ctx.fillStyle = c.skin;
     ctx.beginPath();
     ctx.arc(22, chestY - 36, 6, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (overhead && fighter.stateTime <= fighter.currentAttack.startup) {
+    limb(ctx, 4, chestY - 6, 14, chestY - 50, 9, c.skin);
+    ctx.fillStyle = c.skin;
+    ctx.beginPath();
+    ctx.arc(14, chestY - 50, 7, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (overhead) {
+    const reach = 16 + fighter.currentAttack.range * 0.55 * ext;
+    limb(ctx, 4, chestY - 6, reach, chestY + 10, 9, c.skin);
+    ctx.fillStyle = c.skin;
+    ctx.beginPath();
+    ctx.arc(reach, chestY + 10, 7, 0, Math.PI * 2);
     ctx.fill();
   } else if (fighter.state === 'attack' && (fighter.attackKind === 'punch' || fighter.attackKind === 'special')) {
     const reach = 16 + fighter.currentAttack.range * 0.55 * ext;
@@ -574,10 +596,10 @@ export function drawHud(ctx, match, fighters) {
   ctx.fillStyle = 'rgba(244, 234, 216, 0.75)';
   ctx.fillText(`ROUND ${match.round}`, 480, 92);
   // How the match is being played, under the round: 2 PLAYERS, or VS CPU.
-  ctx.fillText(
-    match.mode === 'versus' ? '2 PLAYERS' : match.mode === 'cpu-rival' ? 'VS CPU — RIVAL' : 'VS CPU — ROOKIE',
-    480, 108,
-  );
+  const modeLabel = match.mode === 'versus' ? '2 PLAYERS'
+    : match.mode === 'cpu-champion' ? 'VS CPU — CHAMPION'
+    : match.mode === 'cpu-rival' ? 'VS CPU — RIVAL' : 'VS CPU — ROOKIE';
+  ctx.fillText(modeLabel, 480, 108);
   // Round pips.
   for (let i = 0; i < 2; i++) {
     ctx.fillStyle = a.wins > i ? '#ffb347' : 'rgba(244, 234, 216, 0.25)';
@@ -677,16 +699,17 @@ export function drawTitle(ctx, timeMs, fighters) {
   ctx.fillText('P1 KIRA: A/D move · W jump · S block · F jab · G kick · H special', 480, 420);
   ctx.fillText('P2 BRAM: ←/→ move · ↑ jump · ↓ block · K punch · L kick · ; special', 480, 444);
   // How to start: Enter for two players on one keyboard, 1 or 2 to fight the
-  // CPU instead — rival reads your swings, rookie gives you room to learn.
-  ctx.font = 'bold 19px "Trebuchet MS", Verdana, sans-serif';
+  // CPU instead — rival reads your swings, rookie gives you room to learn,
+  // champion studies how you block and punishes the habit.
+  ctx.font = 'bold 17px "Trebuchet MS", Verdana, sans-serif';
   ctx.fillStyle = '#ffe9a8';
   ctx.globalAlpha = 0.65 + 0.35 * Math.sin(t * 3);
-  ctx.fillText('ENTER — 2 PLAYERS      ·      1 — VS CPU (RIVAL)      ·      2 — VS CPU (ROOKIE)', 480, 486);
+  ctx.fillText('ENTER — 2 PLAYERS  ·  1 — VS CPU (RIVAL)  ·  2 — VS CPU (ROOKIE)  ·  3 — VS CPU (CHAMPION)', 480, 486);
   ctx.globalAlpha = 1;
   ctx.font = '13px "Trebuchet MS", Verdana, sans-serif';
   ctx.fillStyle = 'rgba(244, 234, 216, 0.6)';
   ctx.fillText('Block just as a hit lands to PARRY it — your foe is left wide open. Hit a foe mid-swing for a COUNTER.', 480, 512);
-  ctx.fillText('Hold away from your foe to block. Land hits to charge your meter — a full half-meter fires your special.', 480, 530);
+  ctx.fillText('Crouch + punch is an OVERHEAD (block it standing) · crouch + kick is a SWEEP (block it crouching).', 480, 530);
 }
 
 function drawTitleCard(ctx, x, y, fighter, accent) {

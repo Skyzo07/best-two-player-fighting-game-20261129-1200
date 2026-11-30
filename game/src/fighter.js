@@ -22,6 +22,12 @@
 //   reading a swing and stuffing it pays more than trading with it. The
 //   block clock is `stateTime`: it counts frames in the current state, so a
 //   fresh block reads as a small stateTime and a held block as a large one.
+// - High/low mixups: crouch + punch is an overhead (height 'high'), crouch
+//   + kick is a sweep (height 'low'). A block stops a hit only when its
+//   height matches the block: a low sweep beats a standing block, an
+//   overhead beats a crouching block, a mid is stopped by either. A sweep
+//   that lands clean knocks the foe down with a small pop-up and a long
+//   stun, so the sweep is a real knockdown tool and a real whiff risk.
 
 import {
   ARENA_LEFT, ARENA_RIGHT, GRAVITY, GROUND_Y, MAX_HEALTH, MAX_METER,
@@ -31,7 +37,7 @@ import {
 } from './config.js';
 
 const BLOCKSTUN_FRAMES = 9;
-const HITSTUN_FRAMES = { punch: 10, kick: 14, special: 20 };
+const HITSTUN_FRAMES = { punch: 10, kick: 14, special: 20, sweep: 24, overhead: 16 };
 
 export class Fighter {
   constructor(def, x, facing, index) {
@@ -74,6 +80,8 @@ export class Fighter {
   currentHeight() {
     if (this.state === 'ko') return 34;
     if (this.state === 'block' && this.blockCrouch) return 64;
+    // A sweeping fighter is down low, leg out — a low profile like a crouch.
+    if (this.state === 'attack' && this.attackKind === 'sweep') return 64;
     if (this.state === 'jump') return 92;
     return this.def.height;
   }
@@ -179,9 +187,11 @@ export class Fighter {
         events.push({ type: 'dust', x: this.x, y: GROUND_Y });
         events.push({ type: 'jump', x: this.x, y: this.y });
       } else if (input.wasPressed(bindings.punch)) {
-        this.startAttack('punch', events);
+        // Crouch + punch is the overhead chop; standing it is the jab.
+        this.startAttack(holdingDown ? 'overhead' : 'punch', events);
       } else if (input.wasPressed(bindings.kick)) {
-        this.startAttack('kick', events);
+        // Crouch + kick is the low sweep; standing it is the long kick.
+        this.startAttack(holdingDown ? 'sweep' : 'kick', events);
       } else if (input.wasPressed(bindings.special)) {
         this.startAttack('special', events);
       }
@@ -246,7 +256,16 @@ export class Fighter {
     const forward = (opponent.x - this.x) * this.facing;
     if (forward < -10 || forward > reach) return;
     this.attackHitDone = true;
-    const blocked = opponent.isBlocking();
+    // High/low blocking: a block stops a hit only when its height matches.
+    // A low sweep beats a standing block, an overhead beats a crouching
+    // block, and a mid attack is stopped by either — so blocking is a read.
+    const height = attack.height || 'mid';
+    let blocked = false;
+    if (opponent.isBlocking()) {
+      if (height === 'low') blocked = opponent.blockCrouch;
+      else if (height === 'high') blocked = !opponent.blockCrouch;
+      else blocked = true;
+    }
     if (blocked && opponent.stateTime <= PARRY_WINDOW_FRAMES) {
       // A parry: the defender's block started only just before the hit
       // landed. No chip damage, the attacker is left wide open, and the
@@ -334,7 +353,14 @@ export class Fighter {
       this.health = Math.max(0, this.health - damage);
       this.meter = Math.min(MAX_METER, this.meter + 5);
       this.vx = direction * knockback;
-      if (!this.onGround) this.vy = Math.min(this.vy, -3);
+      // A sweep that lands clean knocks the foe down: a small pop-up and a
+      // long stun, so the sweep is a knockdown tool, not just another kick.
+      if (kind === 'sweep') {
+        this.vy = -4.5;
+        this.onGround = false;
+      } else if (!this.onGround) {
+        this.vy = Math.min(this.vy, -3);
+      }
       this.currentAttack = null;
       this.state = 'hit';
       this.stunFrames = HITSTUN_FRAMES[kind] || 10;

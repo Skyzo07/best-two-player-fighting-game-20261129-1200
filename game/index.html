@@ -44,7 +44,7 @@
 <div id="wrap">
   <canvas id="game" width="960" height="540" tabindex="0" aria-label="Ember Clash fighting game"></canvas>
   <noscript><p style="text-align:center;color:#ffb347">Ember Clash needs JavaScript to run.</p></noscript>
-  <p style="text-align:center;color:#b9a8d8;font-size:14px;margin:10px 0 0">How to win: out-space your foe with the long kick, punish whiffed specials, chain clean hits into a combo, and jump in with an air attack — chip damage can never finish you. Block just as a hit lands to <b style="color:#ffd94d">parry</b> it and leave your foe wide open; hitting a foe mid-swing scores a <b style="color:#ffd94d">counter</b> for 1.5&times; damage. No second player? Press <kbd>1</kbd> on the title screen to fight the CPU.</p>
+  <p style="text-align:center;color:#b9a8d8;font-size:14px;margin:10px 0 0">How to win: out-space your foe with the long kick, punish whiffed specials, chain clean hits into a combo, and jump in with an air attack — chip damage can never finish you. Block just as a hit lands to <b style="color:#ffd94d">parry</b> it and leave your foe wide open; hitting a foe mid-swing scores a <b style="color:#ffd94d">counter</b> for 1.5&times; damage. Crouch + punch is an <b style="color:#ffd94d">overhead</b> (block it standing) and crouch + kick is a <b style="color:#ffd94d">sweep</b> (block it crouching, and it knocks you down) — so every block is a read. No second player? Press <kbd>1</kbd> on the title screen to fight the CPU, or <kbd>3</kbd> for the champion CPU, which studies how you block and punishes the habit.</p>
   <div class="controls">
     <div class="card p1">
       <h2>Player 1 &mdash; KIRA, the Ember Blade</h2>
@@ -55,6 +55,8 @@
         <tr><td><kbd>F</kbd></td><td>Jab &mdash; fast, short reach</td></tr>
         <tr><td><kbd>G</kbd></td><td>Roundhouse &mdash; long reach</td></tr>
         <tr><td><kbd>W</kbd> + <kbd>F</kbd> / <kbd>G</kbd></td><td>Air jab / air kick &mdash; jump in and strike</td></tr>
+        <tr><td><kbd>S</kbd> + <kbd>F</kbd></td><td>Ember Chop &mdash; overhead, block it standing</td></tr>
+        <tr><td><kbd>S</kbd> + <kbd>G</kbd></td><td>Ember Sweep &mdash; low, knocks down, block it crouching</td></tr>
         <tr><td><kbd>H</kbd></td><td>Ember Rush &mdash; special (needs half a meter)</td></tr>
       </table>
     </div>
@@ -67,11 +69,13 @@
         <tr><td><kbd>K</kbd></td><td>Haymaker &mdash; heavy straight punch</td></tr>
         <tr><td><kbd>L</kbd></td><td>Stomp kick &mdash; long reach</td></tr>
         <tr><td><kbd>&uarr;</kbd> + <kbd>K</kbd> / <kbd>L</kbd></td><td>Air punch / air kick &mdash; jump in and strike</td></tr>
+        <tr><td><kbd>&darr;</kbd> + <kbd>K</kbd></td><td>Quake Chop &mdash; overhead, block it standing</td></tr>
+        <tr><td><kbd>&darr;</kbd> + <kbd>L</kbd></td><td>Quake Sweep &mdash; low, knocks down, block it crouching</td></tr>
         <tr><td><kbd>;</kbd></td><td>Quake Slam &mdash; special (needs half a meter)</td></tr>
       </table>
     </div>
   </div>
-  <footer>Enter: 2 players &nbsp;&middot;&nbsp; 1: vs CPU (rival) &nbsp;&middot;&nbsp; 2: vs CPU (rookie) &nbsp;&middot;&nbsp; P: pause &nbsp;&middot;&nbsp; M: mute &nbsp;&middot;&nbsp; R: rematch &nbsp;&middot;&nbsp; Everything is drawn and sounded in code; nothing is loaded from the network.</footer>
+  <footer>Enter: 2 players &nbsp;&middot;&nbsp; 1: vs CPU (rival) &nbsp;&middot;&nbsp; 2: vs CPU (rookie) &nbsp;&middot;&nbsp; 3: vs CPU (champion) &nbsp;&middot;&nbsp; P: pause &nbsp;&middot;&nbsp; M: mute &nbsp;&middot;&nbsp; R: rematch &nbsp;&middot;&nbsp; Everything is drawn and sounded in code; nothing is loaded from the network.</footer>
 </div>
 <script type="module" src="./src/main.js"></script>
 </body>

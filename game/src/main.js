@@ -4,8 +4,9 @@
 // the menu keys. The loop never trusts the frame rate: it accumulates real
 // time and runs whole logic steps, so the fight plays the same on any display.
 // A match is either two humans on one keyboard, or one human against the CPU
-// (rival or rookie): the CPU decides Player 2's keys once per logic step
-// through CpuInput, the same isDown/wasPressed shape the keyboard uses.
+// (rival, rookie or the adaptive champion): the CPU decides Player 2's keys
+// once per logic step through CpuInput, the same isDown/wasPressed shape the
+// keyboard uses.
 //
 // `window.__emberClash` exposes the live match, fighters, input, effects and
 // a stats counter (parries, counters, blocks) for playtesting and
@@ -22,7 +23,7 @@ import { CpuController, CpuInput } from './ai.js';
 import { drawStage, drawFighter, drawHud, drawTitle, drawBannerText, drawPause, drawMatchEnd } from './render.js';
 
 const STEP_MS = 1000 / 60;
-const HITSTOP_FRAMES = { punch: 4, kick: 6, special: 9 };
+const HITSTOP_FRAMES = { punch: 4, kick: 6, special: 9, sweep: 7, overhead: 7 };
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -178,6 +179,11 @@ function stepFrame() {
   const previousState = match.state;
   match.update();
   if (previousState === 'intro' && match.state === 'fight') sounds.bell();
+  // The match is won: confetti falls over the winner and the crowd roars.
+  if (previousState !== 'matchEnd' && match.state === 'matchEnd') {
+    effects.addConfetti(480, 90);
+    crowdExcitement = 1;
+  }
 
   if (match.state === 'fight') {
     // Player 2 is the CPU in a CPU match: it decides this step's keys.
@@ -205,6 +211,7 @@ function handleMenuKeys() {
     if (input.wasPressed('Enter') || input.wasPressed('Space')) startMatch(null);
     else if (input.wasPressed('Digit1')) startMatch('rival');
     else if (input.wasPressed('Digit2')) startMatch('rookie');
+    else if (input.wasPressed('Digit3')) startMatch('champion');
   } else if (match.state === 'matchEnd' && (input.wasPressed('Enter') || input.wasPressed('Space') || input.wasPressed('KeyR'))) {
     // A rematch keeps the mode: a CPU match stays a CPU match.
     startMatch(cpuMode);

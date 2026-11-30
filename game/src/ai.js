@@ -9,6 +9,13 @@
 // off when it is hurt. The main loop feeds it one decision per logic step
 // through CpuInput, the same isDown/wasPressed shape the keyboard uses, so a
 // CPU fighter and a human fighter run through the same Fighter.update.
+//
+// The champion difficulty adapts: it counts how its foe blocks (crouching
+// vs standing), how often the foe jumps in, and whether the foe's swings
+// whiff — then punishes the habit. A foe who always crouch-blocks eats
+// overheads, one who always stands eats sweeps, a jumper gets jabbed out of
+// the sky, and a whiffed swing gets punished on its recovery. Every count is
+// a plain frame counter, so the adaptation is seeded and deterministic too.
 
 function mulberry32(seed) {
   let s = seed >>> 0;
@@ -26,6 +33,8 @@ function mulberry32(seed) {
 const DIFFICULTIES = {
   rookie: { reactionFrames: 18, blockChance: 0.25, parryChance: 0.05, aggression: 0.4 },
   rival: { reactionFrames: 8, blockChance: 0.5, parryChance: 0.35, aggression: 0.65 },
+  // Champion: fastest reactions, best reads, and it adapts to its foe.
+  champion: { reactionFrames: 6, blockChance: 0.6, parryChance: 0.45, aggression: 0.8 },
 };
 
 // The CPU's input adapter: the same isDown/wasPressed shape as InputManager,
@@ -70,11 +79,43 @@ export class CpuController {
     this.plan = null;
     this.frame = 0;
     this.thinkAt = 0;
+    // What the foe has been doing, in frames: how they block (crouching vs
+    // standing), how many jump-ins they have started, how many swings they
+    // have thrown. The champion reads these counts and punishes the habit.
+    this.opp = { crouchBlocks: 0, standBlocks: 0, jumps: 0, attacks: 0, sweeps: 0, overheads: 0, prevState: 'idle' };
+  }
+
+  // Count one frame of the foe's behaviour before any decision is made, so
+  // the counts are complete even on frames this fighter is too busy to act.
+  trackOpponent(opponent) {
+    if (opponent.state === 'block') {
+      if (opponent.blockCrouch) this.opp.crouchBlocks++;
+      else this.opp.standBlocks++;
+    }
+    if (opponent.state === 'jump' && this.opp.prevState !== 'jump') this.opp.jumps++;
+    if (opponent.state === 'attack' && this.opp.prevState !== 'attack') {
+      this.opp.attacks++;
+      if (opponent.attackKind === 'sweep') this.opp.sweeps++;
+      if (opponent.attackKind === 'overhead') this.opp.overheads++;
+    }
+    this.opp.prevState = opponent.state;
+  }
+
+  // How likely a block plan is to crouch: half and half with no evidence,
+  // biased toward the stance that stops the mixup the foe throws most —
+  // a foe who sweeps a lot gets crouch-blocked, one who chops overhead
+  // gets stood up to. Clamped, so the stance is never a certainty the foe
+  // can play around for free.
+  blockCrouchChance() {
+    const total = this.opp.sweeps + this.opp.overheads;
+    if (total < 4) return 0.5;
+    return Math.min(0.75, Math.max(0.25, this.opp.sweeps / total));
   }
 
   // One decision for this logic step: { held: [codes], pressed: [codes] }.
   decide(self, opponent, match) {
     this.frame++;
+    this.trackOpponent(opponent);
     const b = this.bindings;
     const held = [];
     const pressed = [];
@@ -90,7 +131,8 @@ export class CpuController {
     // Carry out a timed plan until it expires, then think at once.
     if (this.plan !== null) {
       if (this.frame < this.plan.untilFrame) {
-        if (this.plan.kind === 'block') held.push(away);
+        // A block plan holds its stance: away to stand, down to crouch.
+        if (this.plan.kind === 'block') held.push(this.plan.crouch ? b.down : away);
         else if (this.plan.kind === 'walkToward') held.push(toward);
         else if (this.plan.kind === 'walkAway') held.push(away);
         else if (this.plan.kind === 'jumpIn') held.push(toward);
@@ -115,22 +157,47 @@ export class CpuController {
       return { held, pressed };
     }
 
+    // Anti-air (champion): a jumping foe close overhead gets jabbed out of
+    // the sky instead of being allowed to land a free jump-in.
+    if (this.difficulty === 'champion' && !opponent.onGround && dist < 120 && opponent.y > self.y - 160 && r() < 0.7) {
+      pressed.push(b.punch);
+      return { held, pressed };
+    }
+
     // A swing is coming in: read it. A fresh block timed to the swing's
     // first frames is a parry if the hit lands inside the parry window;
     // a later block still stops the damage, at the price of chip.
     const oppAttacking = opponent.state === 'attack' && opponent.currentAttack !== null;
     if (oppAttacking) {
+      // Whiff punish (champion only): a swing past its active frames cannot
+      // hit back — but only strike when the punish lands after the foe has
+      // recovered, so it is a real punish and not a free counter during
+      // recovery: the foe is free (and can block) by the time it lands. A
+      // punish that lands while the foe is still recovering would be an
+      // unblockable counter every time, and the match stops being a fight
+      // about blocking — measured headlessly, the ungated version collapsed
+      // blocks from ~49 to ~6 a match and the match-up from 6–4 to 10–0.
+      const attackTotal = opponent.currentAttack.startup + opponent.currentAttack.active + opponent.currentAttack.recovery;
+      const remainingRecovery = attackTotal - opponent.stateTime;
+      if (this.difficulty === 'champion' && remainingRecovery > 0 && remainingRecovery <= 4 && dist < self.def.kick.range + 10) {
+        pressed.push(dist <= self.def.punch.range ? b.punch : b.kick);
+        return { held, pressed };
+      }
       const oppRange = opponent.currentAttack.range + self.width / 2 + 10;
       if (dist < oppRange + 40) {
         const roll = r();
+        // A block plan picks its stance when it starts: crouch or stand,
+        // biased by the mixups the foe has thrown, so a sweep is stopped
+        // about as often as it is guessed right.
+        const crouch = r() < this.blockCrouchChance();
         if (roll < this.parryChance && opponent.stateTime <= 3) {
-          this.plan = { kind: 'block', untilFrame: this.frame + 26 };
-          held.push(away);
+          this.plan = { kind: 'block', untilFrame: this.frame + 26, crouch };
+          held.push(crouch ? b.down : away);
           return { held, pressed };
         }
         if (roll < this.parryChance + this.blockChance) {
-          this.plan = { kind: 'block', untilFrame: this.frame + 18 };
-          held.push(away);
+          this.plan = { kind: 'block', untilFrame: this.frame + 18, crouch };
+          held.push(crouch ? b.down : away);
           return { held, pressed };
         }
         if (r() < 0.4) {
@@ -167,6 +234,23 @@ export class CpuController {
       return { held, pressed };
     }
 
+    // High/low mixups: sometimes throw a sweep or an overhead instead of a
+    // mid, so the foe cannot just hold one block forever. The champion
+    // reads the foe's blocking habit — crouch too much and it chops
+    // overhead, stand too much and it sweeps your legs — while the other
+    // difficulties mix it up at random, less often.
+    const crouchBias = this.opp.crouchBlocks - this.opp.standBlocks;
+    const mixChance = this.difficulty === 'champion' ? 0.5 : this.difficulty === 'rival' ? 0.12 : 0.05;
+    if (dist <= self.def.kick.range + 20 && r() < mixChance) {
+      let overhead;
+      if (this.difficulty === 'champion' && crouchBias >= 4) overhead = true;
+      else if (this.difficulty === 'champion' && crouchBias <= -4) overhead = false;
+      else overhead = r() < 0.5;
+      held.push(b.down);
+      pressed.push(overhead ? b.punch : b.kick);
+      return { held, pressed };
+    }
+
     // In range: attack, weighted by distance — the jab up close, the long
     // kick at its tip — or hold a block and wait for a mistake.
     const roll = r();
@@ -174,8 +258,9 @@ export class CpuController {
       if (roll < 0.42 * this.aggression + 0.1) pressed.push(b.punch);
       else if (roll < 0.8) pressed.push(b.kick);
       else if (roll < 0.9) {
-        this.plan = { kind: 'block', untilFrame: this.frame + 14 };
-        held.push(away);
+        const crouch = r() < this.blockCrouchChance();
+        this.plan = { kind: 'block', untilFrame: this.frame + 14, crouch };
+        held.push(crouch ? b.down : away);
       } else pressed.push(b.jump);
     } else if (roll < 0.55) {
       pressed.push(b.kick);

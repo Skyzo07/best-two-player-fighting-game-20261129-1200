@@ -23,6 +23,14 @@
 //   open for 22 frames and banks 15 meter for the defender, so a timed block
 //   is a punish, not a stall. A counter (a clean hit on a foe mid-attack)
 //   deals 1.5x damage, so reading a swing pays more than trading with it.
+// - High/low mixups: every fighter has an overhead chop (crouch + punch,
+//   height 'high', blocked only standing) and a sweep (crouch + kick, height
+//   'low', blocked only crouching, knocks the foe down with a pop-up).
+//   Mid attacks are blocked either way. Blocking is now a read, not a hold:
+//   the defender must guess high or low, and the attacker must guess which
+//   the defender will pick. The champion CPU tracks how its foe blocks and
+//   punishes the habit — crouch too much and it chops overhead, stand too
+//   much and it sweeps your legs.
 
 export const CANVAS_WIDTH = 960;
 export const CANVAS_HEIGHT = 540;
@@ -57,9 +65,11 @@ export const COUNTER_DAMAGE_MULTIPLIER = 1.5;
 
 // An attack's shape: reach in pixels from the attacker's centre, damage, and
 // its three phases in frames. Startup is the wind-up you can read, active is
-// the frames that can land, recovery is the whiff punish window.
-function makeAttack(name, range, damage, startup, active, recovery, knockback, lunge, meterGain) {
-  return { name, range, damage, startup, active, recovery, knockback, lunge, meterGain };
+// the frames that can land, recovery is the whiff punish window. `height` is
+// which block stops it: 'mid' is blocked standing or crouching, 'low' only
+// crouching, 'high' only standing.
+function makeAttack(name, range, damage, startup, active, recovery, knockback, lunge, meterGain, height = 'mid') {
+  return { name, range, damage, startup, active, recovery, knockback, lunge, meterGain, height };
 }
 
 export const FIGHTER_DEFS = [
@@ -78,6 +88,10 @@ export const FIGHTER_DEFS = [
     punch: makeAttack('Jab', 66, 5, 4, 3, 7, 2, 0, 8),
     kick: makeAttack('Roundhouse', 96, 10, 8, 4, 11, 5, 2, 12),
     special: makeAttack('Ember Rush', 120, 15, 10, 6, 16, 9, 9, 0),
+    // Crouch + punch: an overhead chop — slow, but a crouching block cannot
+    // stop it. Crouch + kick: a low sweep that knocks the foe down.
+    overhead: makeAttack('Ember Chop', 70, 9, 13, 3, 15, 5, 2, 10, 'high'),
+    sweep: makeAttack('Ember Sweep', 88, 7, 9, 3, 16, 6, 3, 10, 'low'),
   },
   {
     id: 'bram',
@@ -94,5 +108,7 @@ export const FIGHTER_DEFS = [
     punch: makeAttack('Haymaker', 72, 8, 5, 4, 11, 4, 0, 8),
     kick: makeAttack('Stomp Kick', 92, 12, 10, 5, 16, 7, 1, 12),
     special: makeAttack('Quake Slam', 110, 18, 12, 6, 22, 12, 6, 0),
+    overhead: makeAttack('Quake Chop', 74, 12, 15, 3, 18, 6, 2, 10, 'high'),
+    sweep: makeAttack('Quake Sweep', 84, 9, 11, 3, 18, 7, 2, 10, 'low'),
   },
 ];

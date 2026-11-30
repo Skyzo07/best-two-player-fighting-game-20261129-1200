@@ -25,6 +25,8 @@ loaded from outside `game/`.
 | Block standing | hold away from your foe | hold away from your foe |
 | Fast punch | F | K |
 | Long kick | G | L |
+| Overhead (crouch + punch) | S + F | ↓ + K |
+| Sweep (crouch + kick, knocks down) | S + G | ↓ + L |
 | Special | H | ; |
 
 Landing hits charges your meter; at half a meter your special fires
@@ -33,28 +35,36 @@ overhead). Blocking stops nearly all damage but takes a little chip, and a
 blocked attack cannot finish you. Block *just* as a hit lands — within 8
 frames of starting your block — and it is a **parry**: no chip at all, your
 foe reels for 22 frames, and you bank 15 meter. A clean hit on a foe
-mid-attack is a **counter** for 1.5× damage. Hits freeze the action for a few
-frames, throw sparks and a floating damage number, and shake the screen; a
-knockout lands in slow motion with a white flash, and the rooftop crowd
-jumps and cheers. Clean hits inside a short window chain into a combo, shown
-under your health bar — a blocked hit breaks it. Jump, then punch or kick in
-the air for a jump-in attack (it deals normal damage but builds no meter).
-P pauses, M mutes, R starts a rematch.
+mid-attack is a **counter** for 1.5× damage. Crouch + punch is an
+**overhead** (it beats a crouching block — block it standing) and crouch +
+kick is a **sweep** (it beats a standing block — block it crouching, and it
+knocks you down with a pop-up), so every block is a read: the attacker must
+guess which way you will block, and you must guess which way they will
+attack. Hits freeze the action for a few frames, throw sparks and a floating
+damage number, and shake the screen; a knockout lands in slow motion with a
+white flash, and the rooftop crowd jumps and cheers. Clean hits inside a
+short window chain into a combo, shown under your health bar — a blocked hit
+breaks it. Jump, then punch or kick in the air for a jump-in attack (it deals
+normal damage but builds no meter). P pauses, M mutes, R starts a rematch.
 
 No second player around? Press **1** on the title screen to fight the CPU
 on rival difficulty — it spaces with its long kick, blocks and parries swings
 it reads, fires its special when charged, and backs off when hurt — or **2**
-for a rookie CPU that gives you room to learn the reads. A rematch keeps the
-mode you started with.
+for a rookie CPU that gives you room to learn the reads. Press **3** for the
+**champion** CPU: it studies how you block and punishes the habit — crouch
+too much and it chops overhead, stand too much and it sweeps your legs — it
+jabs jump-ins out of the sky and punishes whiffed swings on their recovery.
+A rematch keeps the mode you started with. When the match is won, confetti
+falls over the winner.
 
 ## What is inside
 
 - `game/index.html` — the page: canvas, controls table, no external references.
-- `game/src/config.js` — all tuning: arena, timing, both fighters and their moves.
+- `game/src/config.js` — all tuning: arena, timing, both fighters and their moves, including the sweep and overhead of each.
 - `game/src/input.js` — keyboard state, one press per attack, per-player bindings.
-- `game/src/fighter.js` — the fighter state machine: movement, jumps, blocks, attacks, damage, air attacks, combos, parries and counter hits.
-- `game/src/ai.js` — the CPU opponent: seeded rival/rookie controllers that space, block, parry, jump in and fire specials, plus the CpuInput adapter.
-- `game/src/effects.js` — hit sparks, dust, shockwave rings, screen shake, floating damage numbers, PARRY! / COUNTER! labels and the knockout flash.
+- `game/src/fighter.js` — the fighter state machine: movement, jumps, blocks, attacks, damage, air attacks, combos, parries, counter hits, and the high/low mixups (sweep knockdowns, overheads).
+- `game/src/ai.js` — the CPU opponent: seeded rival/rookie controllers that space, block, parry, jump in and fire specials, plus the adaptive champion that reads how its foe blocks, anti-airs jump-ins and punishes whiffs — and every controller now picks a block stance (crouch or stand) from what mixups its foe has thrown, plus the CpuInput adapter.
+- `game/src/effects.js` — hit sparks, dust, shockwave rings, screen shake, floating damage numbers, PARRY! / COUNTER! labels, the knockout flash, and match-win confetti.
 - `game/src/audio.js` — synthesized sounds and a bass-line loop, no audio files.
 - `game/src/render.js` — the rooftop stage and its cheering crowd, both fighters, the HUD and the screens.
 - `game/src/match.js` — round flow: intro, fight, round end, match end.
@@ -79,12 +89,26 @@ off — but a block at any point breaks the chain, so the defender always has
 an answer.
 
 Measured headlessly (10 full CPU-vs-CPU matches, seeded, rival difficulty):
-every match completes (10/10, 25 KOs, 0 timeouts), with 20.4 parries and
-16.9 counter hits a match on average — the reads land in real play, not just
-in the design doc — and the match-up splits 6–4 to Kira with total damage
-195 to 167, close enough that either fighter wins a given match. The rival
-CPU also beats a button-masher 10/10, so it plays a real game rather than
-flailing. The headless suite lives beside the entry, not in it.
+every match completes (10/10, 28 KOs, 0 timeouts), with 22.3 parries and
+19.2 counter hits a match on average — the reads land in real play, not just
+in the design doc — and the high/low game is live: 4.1 sweep hits and 3.1
+overhead hits a match, with 1.2 sweeps and 3.1 overheads stopped by the
+right block, so blocking is a guess that is sometimes won and sometimes
+lost. The match-up splits 6–4 to Kira with total damage 232 to 190, close
+enough that either fighter wins a given match. The rival CPU beats a
+button-masher 10/10, and the champion CPU beats the rival CPU 10/10 (total
+damage 197 to 68), so the adaptation is a real step up, not a label. The
+headless suite lives beside the entry, not in it.
+
+Two balance traps found and fixed while measuring v4, so they are worth
+recording: a first whiff-punish fired while the foe was still in recovery,
+which turned every punish into an unblockable counter — blocks collapsed
+from ~49 to ~6 a match and the match-up went 10–0 — so the punish now fires
+only when it lands after the foe has recovered, and only for the champion.
+And the first mixup build let sweeps through every CPU block, because the
+CPU only ever blocked standing — so every controller now picks a block
+stance from the mixups its foe has thrown, and sweeps are stopped as often
+as they are guessed right.
 
 ## Known limits
 

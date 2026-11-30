@@ -21,6 +21,21 @@
 // by blocking or jumping it, and presses a cornered foe — the champion turns
 // the corner into a blender, mixing overheads and sweeps while the foe has
 // nowhere to walk back to.
+//
+// v9: the Ember Shove chance is halved (see the shove roll in decide()).
+// Everything else the CPU does is unchanged: the shove was the one lever
+// that ended pressure sequences, and halving it is what keeps the fight
+// dense. Later v9 experiments — a special as the whiff punish, stuffing
+// overheads and specials out of their startup, a bolt spent on a foe's
+// long stun, faster reactions, more aggression, fewer parries, fewer
+// jump-outs, blocking more, quartering the shove — all measured worse on
+// the same headless harness, so none of them is in this build. The lesson
+// that kept repeating: any lever that converts a pressure sequence into a
+// single big event (a special, a counter, a bolt cast) shortens the match
+// and costs more events than it adds; blocking, by contrast, eats chip
+// instead of full damage, so a block is what keeps a round alive — but
+// only up to the point where the guard still breaks, which is why the
+// shove cannot go any lower than halved.
 
 import { ARENA_LEFT, ARENA_RIGHT } from './config.js';
 import { BOLT_COST } from './projectile.js';
@@ -152,9 +167,16 @@ export class CpuController {
     // of eating the rest of the pressure. The roll is per frame over the
     // blockstun, so a strained guard shoves most of the time — but only
     // while the meter lasts, and a broke defender still breaks.
+    // v9: the chance is HALVED (champion 0.18, rival 0.12). A shove ends
+    // the pressure sequence outright, so shoving half as often keeps more
+    // blocks and hits in the match: measured headlessly over 5 seed bases
+    // x 10 rival-vs-rival matches, hits 56.5 -> 59.0 and blocks 48.0 ->
+    // 52.5 against v6, with counters, specials and KOs all inside noise
+    // and the champion still 10-0. Quartering it again was worse (guard
+    // breaks doubled and hits fell), so halved is the sweet spot.
     if (self.state === 'blockstun' && pushblockWorthIt(self, Math.abs(opponent.x - self.x))) {
-      const shoveChance = this.difficulty === 'champion' ? 0.35
-        : this.difficulty === 'rival' ? 0.25 : 0.12;
+      const shoveChance = this.difficulty === 'champion' ? 0.18
+        : this.difficulty === 'rival' ? 0.12 : 0.12;
       if (this.rng() < shoveChance) {
         pressed.push(b.punch);
         return { held, pressed };

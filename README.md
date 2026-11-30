@@ -162,6 +162,34 @@ CPU only ever blocked standing — so every controller now picks a block
 stance from the mixups its foe has thrown, and sweeps are stopped as often
 as they are guessed right.
 
+## v9 — Halved Ember Shove (round 4, final)
+
+The v6 shove worked, but it worked too well: a shove ends the pressure
+sequence outright, so every shove is a block and a hit the match never
+gets. v9 halves the CPU's shove chance (champion 0.35 → 0.18, rival 0.25
+→ 0.12) and changes nothing else. Measured headlessly over 5 seed bases
+× 10 rival-vs-rival matches, the fight gets denser against v6: **59.0
+hits a match (v6: 56.5) and 52.5 blocks (48.0)**, with counters 16.1
+(15.2), specials 2.0 (1.7), guard breaks 0.4 (0.4) and KOs 26.2 (25.8)
+all inside noise, and the champion still beats the rival 10–0 (59.3
+hits, 16.1 counters, 23 KOs on the base seed, all better than v6's 54.1 /
+14.3 / 21) while the rival still beats the button-masher 10/10.
+Fourteen other v9 ideas were built and measured on the same harness and
+all cut: a special as the whiff punish, stuffing overheads and specials
+out of their startup (both difficulties, and champion-only), a bolt
+spent on a foe's long stun instead of a special, an Ember Riposte special
+on sweep knockdowns, guard breaks and clean special hits, faster rival
+reactions, a more aggressive rival, fewer parries, fewer jump-outs,
+blocking more, and quartering the shove. The ones that looked strongest
+on one leg always lost on another — blocking more doubled blocks but
+collapsed counters and specials, let the masher win 7–3 and turned the
+CPU into a turtle; stuffing big swings traded whole pressure sequences
+for single counters; quartering the shove doubled guard breaks. The
+pattern: any lever that converts a pressure sequence into a single big
+event shortens the match and costs more events than it adds. Determinism
+holds (two runs byte-identical, champion included), all scripted checks
+pass, and the probe is clean: 0 console errors, 0 non-localhost requests.
+
 ## Known limits
 
 - Local play only: two players share one keyboard, or one player fights the
